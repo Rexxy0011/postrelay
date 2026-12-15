@@ -10,8 +10,20 @@ export const FAST_BACKUP_MODEL = "gemini-3.5-flash-lite";
 export const PRIMARY_IMAGE_MODEL = (process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1").trim();
 export const BACKUP_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 
-// Remember Free-Tier 0-quota or overloaded models temporarily so subsequent calls respond fast
+export class AiTemporaryUnavailableError extends Error {
+    status = 503;
+    constructor(message = "Gemini is experiencing a brief traffic spike. Try again in a few seconds (no credit charged).") {
+        super(message);
+        this.name = "AiTemporaryUnavailableError";
+    }
+}
+
+// Remember Free-Tier 0-quota or temporarily overloaded models so subsequent calls respond fast
 const skippedModelsUntil = new Map<string, number>();
+
+function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export function getApiKey(): string | undefined {
     const key = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
@@ -43,8 +55,11 @@ async function runGeminiText(
     params: { input: string; systemInstruction?: string }
 ): Promise<{ text: string; modelUsed: string } | null> {
     const now = Date.now();
-    const candidates = Array.from(new Set([PRIMARY_TEXT_MODEL, FREE_TIER_FALLBACK_MODEL, FAST_BACKUP_MODEL])).filter(
-        (m) => (skippedModelsUntil.get(m) ?? 0) <= now
+    const orderedModels = Array.from(
+        new Set([PRIMARY_TEXT_MODEL, FREE_TIER_FALLBACK_MODEL, FAST_BACKUP_MODEL])
+    );
+    const candidates = orderedModels.filter(
+        (m) => m === FAST_BACKUP_MODEL || (skippedModelsUntil.get(m) ?? 0) <= now
     );
 
     const noLongDashRule = "Never use em-dashes or en-dashes. Use periods, commas, or colons instead.";
@@ -54,33 +69,50 @@ async function runGeminiText(
 
     for (let i = 0; i < candidates.length; i++) {
         const model = candidates[i];
-        const timeoutMs = model === FAST_BACKUP_MODEL ? 18_000 : 10_000;
-        try {
-            const interaction = await client.interactions.create(
-                {
-                    model,
-                    system_instruction: effectiveSystemInstruction,
-                    input: params.input,
-                    store: false,
-                },
-                { retries: { strategy: "none" }, timeout_ms: timeoutMs }
-            );
-            const rawText = interaction.output_text?.trim();
-            if (rawText) {
-                return { text: stripDashes(rawText), modelUsed: model };
+        const isLastResort = model === FAST_BACKUP_MODEL;
+        const maxAttempts = isLastResort ? 3 : 1;
+        const timeoutMs = isLastResort ? 18_000 : 8_000;
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                const interaction = await client.interactions.create(
+                    {
+                        model,
+                        system_instruction: effectiveSystemInstruction,
+                        input: params.input,
+                        store: false,
+                    },
+                    { retries: { strategy: "none" }, timeout_ms: timeoutMs }
+                );
+                const rawText = interaction.output_text?.trim();
+                if (rawText) {
+                    return { text: stripDashes(rawText), modelUsed: model };
+                }
+            } catch (err) {
+                const msg = err instanceof Error ? err.message : String(err);
+                const isTransient = /503|high demand|timeout|aborted|overloaded|500|502|504/i.test(msg);
+
+                if (isLastResort && isTransient && attempt < maxAttempts) {
+                    console.warn(
+                        `[AI] Model ${model} transient error on attempt ${attempt}/${maxAttempts} (${msg}); retrying...`
+                    );
+                    await sleep(attempt * 800);
+                    continue;
+                }
+
+                if (/limit:\s*0\b/i.test(msg)) {
+                    skippedModelsUntil.set(model, Date.now() + 30 * 60 * 1000);
+                } else if (!isLastResort && /429|rate limit/i.test(msg)) {
+                    skippedModelsUntil.set(model, Date.now() + 3 * 60 * 1000);
+                } else if (!isLastResort && isTransient) {
+                    skippedModelsUntil.set(model, Date.now() + 60 * 1000);
+                }
+
+                console.warn(
+                    `[AI] Model ${model} failed (${msg})${i < candidates.length - 1 ? "; trying next Gemini model..." : ""}`
+                );
+                break;
             }
-        } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            if (/limit:\s*0\b/i.test(msg)) {
-                skippedModelsUntil.set(model, Date.now() + 30 * 60 * 1000);
-            } else if (/429|rate limit/i.test(msg)) {
-                skippedModelsUntil.set(model, Date.now() + 5 * 60 * 1000);
-            } else if (/503|high demand|timeout|aborted/i.test(msg)) {
-                skippedModelsUntil.set(model, Date.now() + 2 * 60 * 1000);
-            }
-            console.warn(
-                `[AI] Model ${model} failed (${msg})${i < candidates.length - 1 ? "; trying next Gemini model..." : ""}`
-            );
         }
     }
     return null;
@@ -250,62 +282,59 @@ export async function generatePostContent(input: GeneratePostInput): Promise<Gen
         return buildFallbackCaption(input);
     }
 
-    try {
-        const platforms = input.platforms.length > 0 ? input.platforms : ["instagram", "linkedin"];
-        const brandVoice = input.brandVoice?.trim() || "Clear, warm, and direct. Practical insights without hype.";
-        const systemPrompt = [
-            "You are a senior creative copywriter ghostwriting for a sharp founder/creator.",
-            `Brand Voice DNA: ${brandVoice}`,
-            `Requested tone: ${input.tone}.`,
-            buildPlatformGuidance(platforms),
-            "STRICT CRAFT RULES:",
-            "- Write like a real human speaking from direct lived experience, never like a blog summary or generic AI template.",
-            "- NEVER open with cliché lead-ins like 'Running a...', 'Here are 3 lessons...', 'Most founders...', 'In today's fast-paced...', 'Excited to share...', or 'Ever wondered...'.",
-            "- Start straight inside a sharp observation, honest admission, or concrete contrast.",
-            "- Never use filler buzzwords: game-changer, elevate, unlock, supercharge, streamline, delve, dive in, tapestry, landscape, synergy, hustle.",
-            "- Keep sentences crisp and varied in length. Show concrete moments instead of vague platitudes.",
-            "- Never use em-dashes or en-dashes. Return ONLY the ready-to-publish post text with no preamble, labels, or markdown fences.",
-        ].join("\n");
+    const platforms = input.platforms.length > 0 ? input.platforms : ["instagram", "linkedin"];
+    const brandVoice = input.brandVoice?.trim() || "Clear, warm, and direct. Practical insights without hype.";
+    const systemPrompt = [
+        "You are a senior social media copywriter adapting to whatever niche or goal the user provides (car/property listings, product launches, creator stories, promotions, announcements, tutorials).",
+        `Brand Voice DNA: ${brandVoice}`,
+        `Requested tone: ${input.tone}.`,
+        buildPlatformGuidance(platforms),
+        "STRICT CRAFT RULES:",
+        "- Stay 100% faithful to the user's actual subject and include every concrete fact from their brief (item/model, year, price, currency, condition, location, offer).",
+        "- Never invent unrelated startup/SaaS/workflow talk when the user is selling a product, car, service, or personal story.",
+        "- Write like a sharp real human talking to buyers or followers, never like a generic template.",
+        "- NEVER open with cliché lead-ins like 'Running a...', 'Here are 3 lessons...', 'Most founders...', 'In today's fast-paced...', 'Excited to share...', 'Sharing our latest update...', or 'Ever wondered...'.",
+        "- Start straight inside a scroll-stopping hook, concrete detail, or compelling offer.",
+        "- Never use filler buzzwords: game-changer, elevate, unlock, supercharge, streamline, delve, dive in, tapestry, landscape, synergy, hustle.",
+        "- Keep sentences crisp, natural, and scannable with clean line breaks.",
+        "- Never use em-dashes or en-dashes. Return ONLY the ready-to-publish post text with no preamble, labels, or markdown fences.",
+    ].join("\n");
 
-        const result = await runGeminiText(client, {
-            systemInstruction: systemPrompt,
-            input: `Topic brief:\n${input.prompt}\n\nWrite one genuinely original, high-craft post based on this brief.`,
-        });
+    const result = await runGeminiText(client, {
+        systemInstruction: systemPrompt,
+        input: `Topic brief:\n${input.prompt}\n\nWrite one genuinely original, high-craft post based on this brief.`,
+    });
 
-        const text = result?.text;
-        if (!text) {
-            return buildFallbackCaption(input);
-        }
-
-        let mediaUrl: string | null = null;
-        let mediaType: "image" | null = null;
-        let imageNotice: string | null = null;
-
-        if (input.includeImage) {
-            const aspectRatio = platforms.includes("instagram") ? "4:5" : "1:1";
-            const imgResult = await generateAiImageBuffer(client, input.prompt, aspectRatio);
-            if ("mediaUrl" in imgResult) {
-                mediaUrl = imgResult.mediaUrl;
-                mediaType = imgResult.mediaType;
-            } else {
-                imageNotice = imgResult.notice;
-            }
-        }
-
-        const hashtags = extractHashtags(text);
-        return {
-            content: text,
-            hashtags: hashtags.length > 0 ? hashtags : buildFallbackHashtags(input.prompt, input.platforms),
-            mediaUrl,
-            mediaType,
-            providerMode: "gemini",
-            modelUsed: result.modelUsed,
-            imageNotice,
-        };
-    } catch (err) {
-        console.warn("[AI] Gemini generation error, using fallback:", err instanceof Error ? err.message : err);
-        return buildFallbackCaption(input);
+    const text = result?.text;
+    if (!text) {
+        throw new AiTemporaryUnavailableError();
     }
+
+    let mediaUrl: string | null = null;
+    let mediaType: "image" | null = null;
+    let imageNotice: string | null = null;
+
+    if (input.includeImage) {
+        const aspectRatio = platforms.includes("instagram") ? "4:5" : "1:1";
+        const imgResult = await generateAiImageBuffer(client, input.prompt, aspectRatio);
+        if ("mediaUrl" in imgResult) {
+            mediaUrl = imgResult.mediaUrl;
+            mediaType = imgResult.mediaType;
+        } else {
+            imageNotice = imgResult.notice;
+        }
+    }
+
+    const hashtags = extractHashtags(text);
+    return {
+        content: text,
+        hashtags: hashtags.length > 0 ? hashtags : buildFallbackHashtags(input.prompt, input.platforms),
+        mediaUrl,
+        mediaType,
+        providerMode: "gemini",
+        modelUsed: result.modelUsed,
+        imageNotice,
+    };
 }
 
 export async function suggestHashtags(topic: string, platforms: string[]): Promise<{ hashtags: string[]; providerMode: AiMode }> {
@@ -432,31 +461,37 @@ export async function remixPostAcrossPlatforms(input: {
     const client = getClient();
 
     if (client) {
+        const systemPrompt = [
+            "You are a senior social media copywriter adapting one topic into genuinely original, platform-native drafts for: " +
+                platforms.join(", ") +
+                ".",
+            `Tone: ${input.tone}.`,
+            input.brandVoice ? `Brand Voice DNA: ${input.brandVoice}.` : "",
+            "Stay 100% faithful to the user's subject and preserve every concrete fact (item/model, year, price, currency, condition, location). Never invent unrelated SaaS/workflow language.",
+            "Write like a real human. NEVER open with cliché lead-ins ('Running a...', 'Most founders...', 'Here are 3 lessons...', 'Excited to share...', 'Sharing our latest update...', 'In today's fast-paced...'). Avoid buzzwords (game-changer, elevate, unlock, supercharge, streamline, delve, landscape, hustle). Never use em-dashes or en-dashes.",
+            "Rules: twitter must be under 260 characters, sharp and punchy (0-2 hashtags); linkedin should open with a concrete hook and clean line breaks (2-3 specific hashtags); instagram should lead with a scroll-stopping hook under 110 characters, airy short paragraphs, a real closing CTA or question, and 3-4 focused hashtags; facebook should be warm and direct (1-3 hashtags).",
+            `Return ONLY a valid JSON object where each key is one of [${platforms.join(", ")}] and each value is the finished post string. No markdown fences.`,
+        ]
+            .filter(Boolean)
+            .join(" ");
+
+        const result = await runGeminiText(client, {
+            systemInstruction: systemPrompt,
+            input: cleanPrompt,
+        });
+
+        if (!result?.text) {
+            throw new AiTemporaryUnavailableError();
+        }
+
         try {
-            const systemPrompt = [
-                "You are a senior creative copywriter adapting one topic into genuinely original, platform-native drafts for: " +
-                    platforms.join(", ") +
-                    ".",
-                `Tone: ${input.tone}.`,
-                input.brandVoice ? `Brand Voice DNA: ${input.brandVoice}.` : "",
-                "Write like a real human speaking from lived experience. NEVER open with cliché lead-ins ('Running a...', 'Most founders...', 'Here are 3 lessons...', 'Excited to share...', 'In today's fast-paced...'). Avoid buzzwords (game-changer, elevate, unlock, supercharge, streamline, delve, landscape, hustle). Never use em-dashes or en-dashes.",
-                "Rules: twitter must be under 260 characters, sharp and opinionated (0-2 hashtags); linkedin should open with a concrete observation and clean line breaks (2-3 specific hashtags); instagram should lead with a scroll-stopping hook under 110 characters, airy short paragraphs, a real closing question, and 3-4 focused hashtags; facebook should be warm and story-first (1-3 hashtags).",
-                `Return ONLY a valid JSON object where each key is one of [${platforms.join(", ")}] and each value is the finished post string. No markdown fences.`,
-            ]
-                .filter(Boolean)
-                .join(" ");
-
-            const result = await runGeminiText(client, {
-                systemInstruction: systemPrompt,
-                input: cleanPrompt,
-            });
-
-            const raw = (result?.text || "").trim().replace(/^```json\s*/i, "").replace(/```$/, "").trim();
+            const raw = result.text.trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/, "").trim();
             const parsed = JSON.parse(raw) as Record<string, string>;
             const variants: RemixVariant[] = platforms.map((platform) => {
-                const text = typeof parsed[platform] === "string" && parsed[platform].trim()
-                    ? parsed[platform].trim()
-                    : buildFallbackRemixVariant(platform, cleanPrompt, input.tone).content;
+                const text =
+                    typeof parsed[platform] === "string" && parsed[platform].trim()
+                        ? stripDashes(parsed[platform].trim())
+                        : buildFallbackRemixVariant(platform, cleanPrompt, input.tone).content;
                 const hashtags = extractHashtags(text);
                 return {
                     platform,
@@ -466,7 +501,8 @@ export async function remixPostAcrossPlatforms(input: {
             });
             return { variants, providerMode: "gemini" };
         } catch (err) {
-            console.warn("[AI] Platform remix fallback:", err instanceof Error ? err.message : err);
+            console.warn("[AI] Platform remix parse error:", err instanceof Error ? err.message : err);
+            throw new AiTemporaryUnavailableError("Could not parse AI remix response. Please click Generate again.");
         }
     }
 
@@ -690,15 +726,18 @@ function buildFallbackPreflight(content: string, platforms: string[]): AudienceP
     const shortLead = bodyNoTags.split(/(?<=[.!?])\s+/)[0] || bodyNoTags.slice(0, 100);
     const remainder = bodyNoTags.slice(shortLead.length).trim();
 
-    const improvedDraft = [
-        shortLead,
-        "",
-        remainder || "Here is the shift that made the biggest difference this week: keep the workflow simple, test what resonates before publishing, and ship on a steady cadence.",
-        "",
-        "How are you approaching this right now?",
-        "",
-        finalTags.join(" "),
-    ]
+    const draftParts = [shortLead];
+    if (remainder) {
+        draftParts.push("", remainder);
+    }
+    if (!hasQuestion) {
+        draftParts.push("", "What stands out most to you here?");
+    }
+    if (finalTags.length > 0) {
+        draftParts.push("", finalTags.join(" "));
+    }
+
+    const improvedDraft = draftParts
         .filter((part, idx, arr) => !(part === "" && arr[idx - 1] === ""))
         .join("\n")
         .trim();
@@ -724,113 +763,117 @@ export async function runAudienceFocusGroup(input: {
     const platforms = input.platforms.length > 0 ? input.platforms : ["linkedin", "twitter"];
     const client = getClient();
 
-    if (client) {
-        try {
-            const systemPrompt = [
-                "You are PostRelay's Live Audience Focus Group & Virality Pre-Flight Engine.",
-                `Simulate 4 distinct real social media readers reacting honestly to a draft post meant for: ${platforms.join(", ")}.`,
-                input.brandVoice ? `Author Brand Voice DNA: "${input.brandVoice}".` : "",
-                "The 4 personas MUST be:",
-                "1) id='founder', name='Maya Chen', role='Skeptical Founder'",
-                "2) id='scroller', name='Marcus Lewis', role='Busy Scroller'",
-                "3) id='buyer', name='Priya Desai', role='Target Buyer'",
-                "4) id='peer', name='Daniel Brooks', role='Industry Peer'",
-                "Be genuinely critical and realistic (not overly flattering): generic or wordy drafts should score 48-68; sharp, concrete, well-structured drafts should score 82-95.",
-                "Never use em-dashes, en-dashes, or AI cliches ('excited to share', 'game-changer', 'elevate', 'unlock').",
-                "Return ONLY valid raw JSON (no markdown fences) matching this exact shape:",
-                `{"overallScore":72,"scores":{"hook":68,"scrollStop":65,"clarity":80,"replyBait":62},"verdict":"Needs a sharper hook","weakLine":"exact weak line from draft","whyItHurts":"1 sharp sentence","personas":[{"id":"founder","name":"Maya Chen","role":"Skeptical Founder","decision":"read","score":70,"reaction":"1 honest sentence","suggestion":"1 concrete fix"},{"id":"scroller","name":"Marcus Lewis","role":"Busy Scroller","decision":"scroll_past","score":58,"reaction":"...","suggestion":"..."},{"id":"buyer","name":"Priya Desai","role":"Target Buyer","decision":"engage","score":78,"reaction":"...","suggestion":"..."},{"id":"peer","name":"Daniel Brooks","role":"Industry Peer","decision":"read","score":66,"reaction":"...","suggestion":"..."}],"improvedDraft":"Complete upgraded rewrite fixing every critique, ready to publish with hashtags"}`,
-            ]
-                .filter(Boolean)
-                .join(" ");
-
-            const result = await runGeminiText(client, {
-                systemInstruction: systemPrompt,
-                input: `Evaluate this draft post and produce the JSON report:\n\n${cleanContent}`,
-            });
-
-            if (result?.text) {
-                const cleanedJson = result.text
-                    .replace(/^```json\s*/i, "")
-                    .replace(/^```\s*/i, "")
-                    .replace(/```$/, "")
-                    .trim();
-                const parsed = JSON.parse(cleanedJson) as Partial<AudiencePreflightReport> & {
-                    personas?: Array<Partial<AudiencePersonaFeedback>>;
-                };
-
-                const avatarMap: Record<string, string> = {
-                    founder: "/avatars/avatar-1.jpg",
-                    scroller: "/avatars/avatar-2.jpg",
-                    buyer: "/avatars/avatar-3.jpg",
-                    peer: "/avatars/avatar-4.jpg",
-                };
-
-                const hook = clampScore(parsed.scores?.hook, 70);
-                const scrollStop = clampScore(parsed.scores?.scrollStop, 68);
-                const clarity = clampScore(parsed.scores?.clarity, 74);
-                const replyBait = clampScore(parsed.scores?.replyBait, 66);
-                const overallScore = clampScore(
-                    parsed.overallScore,
-                    Math.round(hook * 0.3 + scrollStop * 0.25 + clarity * 0.25 + replyBait * 0.2)
-                );
-
-                const fallback = buildFallbackPreflight(cleanContent, platforms);
-                const rawPersonas = Array.isArray(parsed.personas) && parsed.personas.length === 4 ? parsed.personas : null;
-
-                const personas: AudiencePersonaFeedback[] = rawPersonas
-                    ? rawPersonas.map((p, idx) => {
-                          const fb = fallback.personas[idx];
-                          const id = typeof p.id === "string" && avatarMap[p.id] ? p.id : fb.id;
-                          const decision =
-                              p.decision === "engage" || p.decision === "read" || p.decision === "scroll_past"
-                                  ? p.decision
-                                  : fb.decision;
-                          return {
-                              id,
-                              name: typeof p.name === "string" && p.name.trim() ? p.name.trim() : fb.name,
-                              role: typeof p.role === "string" && p.role.trim() ? p.role.trim() : fb.role,
-                              avatar: avatarMap[id] || fb.avatar,
-                              decision,
-                              score: clampScore(p.score, fb.score),
-                              reaction:
-                                  typeof p.reaction === "string" && p.reaction.trim()
-                                      ? stripDashes(p.reaction)
-                                      : fb.reaction,
-                              suggestion:
-                                  typeof p.suggestion === "string" && p.suggestion.trim()
-                                      ? stripDashes(p.suggestion)
-                                      : fb.suggestion,
-                          };
-                      })
-                    : fallback.personas;
-
-                return {
-                    overallScore,
-                    scores: { hook, scrollStop, clarity, replyBait },
-                    verdict:
-                        typeof parsed.verdict === "string" && parsed.verdict.trim()
-                            ? stripDashes(parsed.verdict)
-                            : fallback.verdict,
-                    weakLine:
-                        typeof parsed.weakLine === "string" && parsed.weakLine.trim()
-                            ? stripDashes(parsed.weakLine)
-                            : fallback.weakLine,
-                    whyItHurts:
-                        typeof parsed.whyItHurts === "string" && parsed.whyItHurts.trim()
-                            ? stripDashes(parsed.whyItHurts)
-                            : fallback.whyItHurts,
-                    personas,
-                    improvedDraft:
-                        typeof parsed.improvedDraft === "string" && parsed.improvedDraft.trim().length > 15
-                            ? stripDashes(parsed.improvedDraft)
-                            : fallback.improvedDraft,
-                    providerMode: "gemini",
-                };
-            }
-        } catch (err) {
-            console.warn("[AI] Audience Focus Group fallback:", err instanceof Error ? err.message : err);
-        }
+    if (!client) {
+        return buildFallbackPreflight(cleanContent, platforms);
     }
 
-    return buildFallbackPreflight(cleanContent, platforms);
+    const systemPrompt = [
+        "You are PostRelay's Live Audience Focus Group & Virality Pre-Flight Engine.",
+        `Simulate 4 distinct real social media readers reacting honestly to a draft post meant for: ${platforms.join(", ")}.`,
+        input.brandVoice ? `Author Brand Voice DNA: "${input.brandVoice}".` : "",
+        "The 4 personas MUST be:",
+        "1) id='founder', name='Maya Chen', role='Skeptical Founder'",
+        "2) id='scroller', name='Marcus Lewis', role='Busy Scroller'",
+        "3) id='buyer', name='Priya Desai', role='Target Buyer'",
+        "4) id='peer', name='Daniel Brooks', role='Industry Peer'",
+        "Be genuinely critical and realistic (not overly flattering): generic or wordy drafts should score 48-68; sharp, concrete, well-structured drafts should score 82-95.",
+        "Keep the improvedDraft faithful to the exact topic, offer, and details in the original draft. Never repeat closing questions or add unrelated startup talk.",
+        "Never use em-dashes, en-dashes, or AI cliches ('excited to share', 'game-changer', 'elevate', 'unlock').",
+        "Return ONLY valid raw JSON (no markdown fences) matching this exact shape:",
+        `{"overallScore":72,"scores":{"hook":68,"scrollStop":65,"clarity":80,"replyBait":62},"verdict":"Needs a sharper hook","weakLine":"exact weak line from draft","whyItHurts":"1 sharp sentence","personas":[{"id":"founder","name":"Maya Chen","role":"Skeptical Founder","decision":"read","score":70,"reaction":"1 honest sentence","suggestion":"1 concrete fix"},{"id":"scroller","name":"Marcus Lewis","role":"Busy Scroller","decision":"scroll_past","score":58,"reaction":"...","suggestion":"..."},{"id":"buyer","name":"Priya Desai","role":"Target Buyer","decision":"engage","score":78,"reaction":"...","suggestion":"..."},{"id":"peer","name":"Daniel Brooks","role":"Industry Peer","decision":"read","score":66,"reaction":"...","suggestion":"..."}],"improvedDraft":"Complete upgraded rewrite fixing every critique, ready to publish with hashtags"}`,
+    ]
+        .filter(Boolean)
+        .join(" ");
+
+    const result = await runGeminiText(client, {
+        systemInstruction: systemPrompt,
+        input: `Evaluate this draft post and produce the JSON report:\n\n${cleanContent}`,
+    });
+
+    if (!result?.text) {
+        throw new AiTemporaryUnavailableError();
+    }
+
+    try {
+        const cleanedJson = result.text
+            .replace(/^```json\s*/i, "")
+            .replace(/^```\s*/i, "")
+            .replace(/```$/, "")
+            .trim();
+        const parsed = JSON.parse(cleanedJson) as Partial<AudiencePreflightReport> & {
+            personas?: Array<Partial<AudiencePersonaFeedback>>;
+        };
+
+        const avatarMap: Record<string, string> = {
+            founder: "/avatars/avatar-1.jpg",
+            scroller: "/avatars/avatar-2.jpg",
+            buyer: "/avatars/avatar-3.jpg",
+            peer: "/avatars/avatar-4.jpg",
+        };
+
+        const hook = clampScore(parsed.scores?.hook, 70);
+        const scrollStop = clampScore(parsed.scores?.scrollStop, 68);
+        const clarity = clampScore(parsed.scores?.clarity, 74);
+        const replyBait = clampScore(parsed.scores?.replyBait, 66);
+        const overallScore = clampScore(
+            parsed.overallScore,
+            Math.round(hook * 0.3 + scrollStop * 0.25 + clarity * 0.25 + replyBait * 0.2)
+        );
+
+        const fallback = buildFallbackPreflight(cleanContent, platforms);
+        const rawPersonas = Array.isArray(parsed.personas) && parsed.personas.length === 4 ? parsed.personas : null;
+
+        const personas: AudiencePersonaFeedback[] = rawPersonas
+            ? rawPersonas.map((p, idx) => {
+                  const fb = fallback.personas[idx];
+                  const id = typeof p.id === "string" && avatarMap[p.id] ? p.id : fb.id;
+                  const decision =
+                      p.decision === "engage" || p.decision === "read" || p.decision === "scroll_past"
+                          ? p.decision
+                          : fb.decision;
+                  return {
+                      id,
+                      name: typeof p.name === "string" && p.name.trim() ? p.name.trim() : fb.name,
+                      role: typeof p.role === "string" && p.role.trim() ? p.role.trim() : fb.role,
+                      avatar: avatarMap[id] || fb.avatar,
+                      decision,
+                      score: clampScore(p.score, fb.score),
+                      reaction:
+                          typeof p.reaction === "string" && p.reaction.trim()
+                              ? stripDashes(p.reaction)
+                              : fb.reaction,
+                      suggestion:
+                          typeof p.suggestion === "string" && p.suggestion.trim()
+                              ? stripDashes(p.suggestion)
+                              : fb.suggestion,
+                  };
+              })
+            : fallback.personas;
+
+        return {
+            overallScore,
+            scores: { hook, scrollStop, clarity, replyBait },
+            verdict:
+                typeof parsed.verdict === "string" && parsed.verdict.trim()
+                    ? stripDashes(parsed.verdict)
+                    : fallback.verdict,
+            weakLine:
+                typeof parsed.weakLine === "string" && parsed.weakLine.trim()
+                    ? stripDashes(parsed.weakLine)
+                    : fallback.weakLine,
+            whyItHurts:
+                typeof parsed.whyItHurts === "string" && parsed.whyItHurts.trim()
+                    ? stripDashes(parsed.whyItHurts)
+                    : fallback.whyItHurts,
+            personas,
+            improvedDraft:
+                typeof parsed.improvedDraft === "string" && parsed.improvedDraft.trim().length > 15
+                    ? stripDashes(parsed.improvedDraft)
+                    : fallback.improvedDraft,
+            providerMode: "gemini",
+        };
+    } catch (err) {
+        console.warn("[AI] Audience Focus Group JSON parse error:", err instanceof Error ? err.message : err);
+        throw new AiTemporaryUnavailableError("Could not score draft cleanly right now. Please click Test again (no credit charged).");
+    }
 }
