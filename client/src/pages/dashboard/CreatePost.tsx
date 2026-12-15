@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     AlertCircleIcon,
     ArrowRightIcon,
@@ -130,6 +131,7 @@ export default function CreatePost() {
                     setPreviewTab(res.variants[0].platform);
                 }
                 if (res.user) setUser(res.user);
+                toast.success(`Remixed into ${res.variants.length} platform-native drafts.`);
             } else {
                 const res = await api.generatePost({
                     prompt: aiPrompt,
@@ -144,9 +146,12 @@ export default function CreatePost() {
                     setMediaUrl(res.generation.mediaUrl);
                 }
                 if (res.user) setUser(res.user);
+                toast.success("AI draft generated.");
             }
         } catch (err) {
-            setError(err instanceof Error ? err.message : "AI generation failed");
+            const msg = err instanceof Error ? err.message : "AI generation failed";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setGenerating(false);
         }
@@ -155,7 +160,9 @@ export default function CreatePost() {
     const handleSuggestHashtags = async () => {
         const seedText = content.trim() || aiPrompt.trim();
         if (!seedText) {
-            setError("Write some post text or an AI prompt first to get hashtag ideas.");
+            const msg = "Write some post text or an AI prompt first to get hashtag ideas.";
+            setError(msg);
+            toast.error(msg);
             return;
         }
         setError(null);
@@ -163,8 +170,11 @@ export default function CreatePost() {
         try {
             const res = await api.suggestHashtags({ topic: seedText, platforms: selectedPlatforms });
             setSuggestedTags(res.hashtags);
+            toast.success(`Suggested ${res.hashtags.length} hashtags.`);
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not generate hashtags");
+            const msg = err instanceof Error ? err.message : "Could not generate hashtags";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setSuggestingTags(false);
         }
@@ -178,7 +188,9 @@ export default function CreatePost() {
     const handleRunPreflight = async (overrideContent?: string, keepPreviousScore = false) => {
         const activeDraft = (overrideContent ?? (hasRemixMode ? remixDrafts[previewTab] || content : content)).trim();
         if (activeDraft.length < 10) {
-            setError("Write or generate a caption first before running the Audience Focus Group.");
+            const msg = "Write or generate a caption first before running the Audience Focus Group.";
+            setError(msg);
+            toast.error(msg);
             return;
         }
         setError(null);
@@ -195,8 +207,11 @@ export default function CreatePost() {
             });
             setPreflightReport(res.report);
             if (res.user) setUser(res.user);
+            toast.success(`Audience Pre-Flight scored ${res.report.overallScore}/100.`);
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not run Audience Focus Group check");
+            const msg = err instanceof Error ? err.message : "Could not run Audience Focus Group check";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setPreflightLoading(false);
         }
@@ -210,6 +225,7 @@ export default function CreatePost() {
         } else {
             setContent(improvedDraft);
         }
+        toast.success("Improved draft applied. Re-scoring...");
         await handleRunPreflight(improvedDraft, true);
     };
 
@@ -221,8 +237,11 @@ export default function CreatePost() {
         try {
             const res = await api.uploadImage(file);
             setMediaUrl(res.mediaUrl);
+            toast.success("Image attached to post.");
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Upload failed");
+            const msg = err instanceof Error ? err.message : "Upload failed";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setUploading(false);
             e.target.value = "";
@@ -233,15 +252,21 @@ export default function CreatePost() {
         setError(null);
         setSuccess(null);
         if (!hasRemixMode && !content.trim()) {
-            setError("Write or generate post content first.");
+            const msg = "Write or generate post content first.";
+            setError(msg);
+            toast.error(msg);
             return;
         }
         if (selectedPlatforms.length === 0) {
-            setError("Select at least one target platform.");
+            const msg = "Select at least one target platform.";
+            setError(msg);
+            toast.error(msg);
             return;
         }
         if (mode === "schedule" && !scheduledAt) {
-            setError("Choose a date and time to schedule your post.");
+            const msg = "Choose a date and time to schedule your post.";
+            setError(msg);
+            toast.error(msg);
             return;
         }
 
@@ -259,26 +284,28 @@ export default function CreatePost() {
                             mediaType: mediaUrl ? "image" : null,
                             mode,
                             scheduledFor: scheduledIso,
-                            isEvergreen,
+                            isEvergreen: paid && isEvergreen,
                             recycleIntervalDays,
                         })
                     )
                 );
                 const failed = results.find((r) => mode === "publish_now" && r.post.status === "failed");
                 if (failed) {
-                    setError(
+                    const msg =
                         failed.post.errorMessage ||
-                            "Some target accounts aren't connected yet. Connect them in Social Accounts and retry."
-                    );
+                        "Some target accounts aren't connected yet. Connect them in Social Accounts and retry.";
+                    setError(msg);
+                    toast.error(msg);
                     return;
                 }
-                setSuccess(
+                const remixMsg =
                     mode === "publish_now"
-                        ? `Published ${results.length} platform-native posts!`
+                        ? `Published ${results.length} platform-native posts.`
                         : mode === "schedule"
-                          ? `Scheduled ${results.length} platform-native posts in your queue!`
-                          : `Saved ${results.length} platform-native drafts.`
-                );
+                          ? `Scheduled ${results.length} platform-native posts in your queue.`
+                          : `Saved ${results.length} platform-native drafts.`;
+                setSuccess(remixMsg);
+                toast.success(remixMsg);
                 setTimeout(() => navigate("/dashboard/posts"), 900);
                 return;
             }
@@ -295,25 +322,29 @@ export default function CreatePost() {
             });
 
             if (mode === "publish_now" && res.post.status === "failed") {
-                setError(
+                const msg =
                     res.post.errorMessage ||
-                        "Some target accounts aren't connected yet. Connect them in Social Accounts and retry."
-                );
+                    "Some target accounts aren't connected yet. Connect them in Social Accounts and retry.";
+                setError(msg);
+                toast.error(msg);
                 return;
             }
 
             const msg =
                 mode === "publish_now"
-                    ? "Post published successfully!"
+                    ? "Post published successfully."
                     : mode === "schedule"
-                      ? isEvergreen
-                          ? `Evergreen post scheduled! Auto-refreshes every ${recycleIntervalDays} days.`
-                          : "Post scheduled! It will publish automatically at your selected time."
+                      ? paid && isEvergreen
+                          ? `Evergreen post scheduled. Auto-refreshes every ${recycleIntervalDays} days.`
+                          : "Post scheduled for automatic publishing."
                       : "Draft saved to your workspace.";
             setSuccess(msg);
+            toast.success(msg);
             setTimeout(() => navigate("/dashboard/posts"), 900);
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Failed to save post");
+            const msg = err instanceof Error ? err.message : "Failed to save post";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setSubmitting(null);
         }

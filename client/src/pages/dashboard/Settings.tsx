@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     ArrowRightIcon,
     CheckCircle2Icon,
@@ -189,8 +190,11 @@ export default function Settings() {
             const { user: updated } = await api.updateProfile({ name, timezone, brandVoice, topicBank });
             setUser(updated);
             setSavedMsg("Profile & Brand Voice DNA saved.");
+            toast.success("Profile & Brand Voice DNA saved.");
         } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : "Could not save profile.");
+            const msg = err instanceof Error ? err.message : "Could not save profile.";
+            setErrorMsg(msg);
+            toast.error(msg);
         } finally {
             setSaving(false);
         }
@@ -232,9 +236,16 @@ export default function Settings() {
             const { user: updated } = await api.updateProfile({ plan: target });
             setUser(updated);
             setPendingDowngrade(null);
+            toast(
+                target === "starter"
+                    ? "Switched to Starter (Free). Paid features turned off."
+                    : "Downgraded to Pro. Studio features turned off."
+            );
             redirectAfterPlanChange("downgrade", previousPlan, updated.plan);
         } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : "Could not update plan.");
+            const msg = err instanceof Error ? err.message : "Could not update plan.";
+            setErrorMsg(msg);
+            toast.error(msg);
         } finally {
             setCheckoutBusy(null);
         }
@@ -248,9 +259,12 @@ export default function Settings() {
             const { user: updated } = await api.completeTestInvoice(invoiceId);
             setUser(updated);
             refreshBilling();
+            toast.success(`Upgraded to PostRelay ${getPlanLabel(updated.plan)}.`);
             redirectAfterPlanChange("upgrade", previousPlan, updated.plan);
         } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : "Could not complete pending invoice.");
+            const msg = err instanceof Error ? err.message : "Could not complete pending invoice.";
+            setErrorMsg(msg);
+            toast.error(msg);
         } finally {
             setCheckoutBusy(null);
         }
@@ -260,8 +274,11 @@ export default function Settings() {
         try {
             await api.cancelInvoice(invoiceId);
             refreshBilling();
+            toast("Pending invoice cancelled.");
         } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : "Could not cancel invoice.");
+            const msg = err instanceof Error ? err.message : "Could not cancel invoice.";
+            setErrorMsg(msg);
+            toast.error(msg);
         }
     };
 

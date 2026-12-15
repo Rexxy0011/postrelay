@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     ArrowRightIcon,
     ArrowUpRightIcon,
@@ -186,7 +187,10 @@ export default function Overview() {
         setPublishingId(postId);
         try {
             await api.publishPostNow(postId);
+            toast.success("Post published.");
             await load();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not publish post.");
         } finally {
             setPublishingId(null);
         }
@@ -205,6 +209,7 @@ export default function Overview() {
                     ? { ...prev, consistency: { ...prev.consistency, weeklyGoal: nextGoal } }
                     : prev
             );
+            toast.success(`Weekly target updated to ${nextGoal} posts.`);
         } finally {
             setSavingGoal(false);
         }
@@ -218,6 +223,9 @@ export default function Overview() {
             const { idea } = await api.createIdea({ title: quickIdea.trim(), tag: "General", status: "unassigned" });
             setIdeas((prev) => [idea, ...prev]);
             setQuickIdea("");
+            toast.success("Idea saved to your board.");
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not save idea.");
         } finally {
             setSavingIdea(false);
         }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     AlertCircleIcon,
     ArrowUpRightIcon,
@@ -62,13 +63,15 @@ export default function Accounts() {
         api.syncZernioAccounts()
             .then((res) => {
                 setAccounts(res.accounts);
-                setNotice(
-                    `OAuth complete! Synced ${res.syncedCount} connected ${res.syncedCount === 1 ? "channel" : "channels"}.`
-                );
+                const msg = `OAuth complete! Synced ${res.syncedCount} connected ${res.syncedCount === 1 ? "channel" : "channels"}.`;
+                setNotice(msg);
+                toast.success(msg);
                 window.dispatchEvent(new Event("postrelay:workspace-refresh"));
             })
             .catch((err) => {
-                setError(err instanceof Error ? err.message : "Could not sync connected channel");
+                const msg = err instanceof Error ? err.message : "Could not sync connected channel";
+                setError(msg);
+                toast.error(msg);
             })
             .finally(() => {
                 setSearchParams({}, { replace: true });
@@ -93,9 +96,12 @@ export default function Accounts() {
             setDisplayName("");
             setExternalAccountId("");
             setAccessToken("");
+            toast.success(`Connected ${account.handle}.`);
             window.dispatchEvent(new Event("postrelay:workspace-refresh"));
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not connect account");
+            const msg = err instanceof Error ? err.message : "Could not connect account";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setConnecting(false);
         }
@@ -109,7 +115,9 @@ export default function Accounts() {
             const { authUrl } = await api.getZernioOAuthUrl(platform);
             window.location.assign(authUrl);
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not launch OAuth flow");
+            const msg = err instanceof Error ? err.message : "Could not launch OAuth flow";
+            setError(msg);
+            toast.error(msg);
             setOauthBusy(false);
         }
     };
@@ -121,14 +129,21 @@ export default function Accounts() {
         try {
             const res = await api.syncZernioAccounts();
             setAccounts(res.accounts);
-            setNotice(
+            const msg =
                 res.syncedCount > 0
                     ? `Synced ${res.syncedCount} connected ${res.syncedCount === 1 ? "channel" : "channels"}.`
-                    : "No connected channels found yet. Click Connect via Live OAuth to link a profile."
-            );
+                    : "No connected channels found yet. Click Connect via Live OAuth to link a profile.";
+            setNotice(msg);
+            if (res.syncedCount > 0) {
+                toast.success(msg);
+            } else {
+                toast("No new connected channels found.");
+            }
             window.dispatchEvent(new Event("postrelay:workspace-refresh"));
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not sync connected channels");
+            const msg = err instanceof Error ? err.message : "Could not sync connected channels";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setSyncing(false);
         }
@@ -138,12 +153,14 @@ export default function Accounts() {
         const nextStatus = acc.status === "connected" ? "paused" : "connected";
         const { account } = await api.updateAccount(acc.id, { status: nextStatus });
         setAccounts((prev) => prev.map((a) => (a.id === acc.id ? account : a)));
+        toast.success(`${acc.handle} ${nextStatus === "connected" ? "resumed" : "paused"}.`);
         window.dispatchEvent(new Event("postrelay:workspace-refresh"));
     };
 
     const handleDisconnect = async (id: string) => {
         await api.disconnectAccount(id);
         setAccounts((prev) => prev.filter((a) => a.id !== id));
+        toast("Social channel disconnected.");
         window.dispatchEvent(new Event("postrelay:workspace-refresh"));
     };
 

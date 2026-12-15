@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     CalendarDaysIcon,
     ListIcon,
@@ -116,7 +117,10 @@ export default function Posts() {
         setBusyId(id);
         try {
             await api.publishPostNow(id);
+            toast.success("Post published.");
             await load();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not publish post.");
         } finally {
             setBusyId(null);
         }
@@ -127,6 +131,9 @@ export default function Posts() {
         try {
             await api.deletePost(id);
             setPosts((prev) => prev.filter((p) => p.id !== id));
+            toast("Post deleted.");
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not delete post.");
         } finally {
             setBusyId(null);
         }
@@ -137,12 +144,14 @@ export default function Posts() {
         setNotice(null);
         try {
             const res = await api.recyclePost(id);
-            setNotice(
-                `Evergreen Relay queued a refreshed version for ${new Date(
-                    res.post.scheduledFor || res.post.createdAt
-                ).toLocaleDateString()}.`
-            );
+            const msg = `Evergreen Relay queued a refreshed version for ${new Date(
+                res.post.scheduledFor || res.post.createdAt
+            ).toLocaleDateString()}.`;
+            setNotice(msg);
+            toast.success("Refreshed post queued for recycling.");
             await load();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not recycle post.");
         } finally {
             setBusyId(null);
         }
@@ -158,8 +167,12 @@ export default function Posts() {
                 mode: "schedule",
             });
             if (res.user) setUser(res.user);
-            setNotice(`Calendar Gap Autopilot scheduled "${res.topic}" for ${gap.label}.`);
+            const msg = `Calendar Gap Autopilot scheduled "${res.topic}" for ${gap.label}.`;
+            setNotice(msg);
+            toast.success(msg);
             await load();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not auto-fill calendar gap.");
         } finally {
             setFillingGapKey(null);
         }
@@ -190,7 +203,10 @@ export default function Posts() {
                 status: editSchedule ? "scheduled" : "draft",
             });
             setEditing(null);
+            toast.success("Post updated.");
             await load();
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not update post.");
         } finally {
             setBusyId(null);
         }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     ArrowLeftIcon,
     ArrowRightIcon,
@@ -58,6 +59,9 @@ export default function Ideas() {
             setIdeas((prev) => [idea, ...prev]);
             setTitle("");
             setBody("");
+            toast.success("Idea saved to your board.");
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not save idea.");
         } finally {
             setCreating(false);
         }
@@ -92,6 +96,9 @@ export default function Ideas() {
                 status: "ready",
             });
             setIdeas((prev) => prev.map((item) => (item.id === idea.id ? updated : item)));
+            toast.success("Idea expanded into a ready draft.");
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not expand idea with AI.");
         } finally {
             setExpandingId(null);
         }
@@ -102,6 +109,7 @@ export default function Ideas() {
         try {
             await api.deleteIdea(id);
             setIdeas((prev) => prev.filter((item) => item.id !== id));
+            toast("Idea removed.");
         } finally {
             setBusyId(null);
         }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     ActivityIcon,
     ArrowUpRightIcon,
@@ -110,6 +111,7 @@ export default function DashboardLayout() {
 
     const handleLogout = () => {
         logout();
+        toast("Signed out of your workspace.");
         navigate("/");
     };
 

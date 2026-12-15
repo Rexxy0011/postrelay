@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     AlertCircleIcon,
     ArrowLeftIcon,
@@ -209,6 +210,9 @@ export default function Checkout() {
         const payload = { type: "upgrade" as const, fromPlan, toPlan: updatedPlan };
         sessionStorage.setItem("postrelay_plan_change", JSON.stringify(payload));
         window.dispatchEvent(new Event("postrelay:workspace-refresh"));
+        toast.success(
+            `Upgraded to PostRelay ${updatedPlan === "agency" ? "Studio" : "Pro"}. Your new features are active.`
+        );
         setConfirmedPlan(updatedPlan === "agency" ? "agency" : "pro");
         setTimeout(() => {
             navigate(`/dashboard?plan_changed=upgrade&plan=${updatedPlan}`, {
@@ -225,15 +229,21 @@ export default function Checkout() {
 
         const digits = cardNumber.replace(/\s+/g, "");
         if (digits.length < 15) {
-            setError("Enter a valid 16-digit card number.");
+            const msg = "Enter a valid 16-digit card number.";
+            setError(msg);
+            toast.error(msg);
             return;
         }
         if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry.trim())) {
-            setError("Enter a valid expiry date in MM/YY format.");
+            const msg = "Enter a valid expiry date in MM/YY format.";
+            setError(msg);
+            toast.error(msg);
             return;
         }
         if (!/^\d{3,4}$/.test(cardCvc.trim())) {
-            setError("Enter a valid 3 or 4 digit CVC.");
+            const msg = "Enter a valid 3 or 4 digit CVC.";
+            setError(msg);
+            toast.error(msg);
             return;
         }
 
@@ -255,12 +265,16 @@ export default function Checkout() {
 
             if (digits === "4000000000000002") {
                 await api.failTestInvoice(checkoutRes.invoice.id).catch(() => {});
-                setError("Your card was declined. Try 4242 4242 4242 4242 for a successful test charge.");
+                const msg = "Your card was declined. Try 4242 4242 4242 4242 for a successful test charge.";
+                setError(msg);
+                toast.error("Card declined. Try test card 4242.");
                 return;
             }
             if (digits === "4000000000009995") {
                 await api.failTestInvoice(checkoutRes.invoice.id).catch(() => {});
-                setError("Your card has insufficient funds. Try 4242 4242 4242 4242 instead.");
+                const msg = "Your card has insufficient funds. Try 4242 4242 4242 4242 instead.";
+                setError(msg);
+                toast.error("Insufficient funds on card.");
                 return;
             }
 
@@ -268,7 +282,9 @@ export default function Checkout() {
             setUser(updated);
             finishAndRedirect(previousPlan, updated.plan);
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Payment could not be completed.");
+            const msg = err instanceof Error ? err.message : "Payment could not be completed.";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setSubmitting(false);
         }
@@ -300,7 +316,9 @@ export default function Checkout() {
             setUser(updated);
             finishAndRedirect(previousPlan, updated.plan);
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not confirm crypto payment.");
+            const msg = err instanceof Error ? err.message : "Could not confirm crypto payment.";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setSubmitting(false);
         }
@@ -309,6 +327,7 @@ export default function Checkout() {
     const copyAddress = (addr: string) => {
         void navigator.clipboard?.writeText(addr);
         setCopiedAddr(true);
+        toast.success("Deposit address copied.");
         setTimeout(() => setCopiedAddr(false), 1800);
     };
 

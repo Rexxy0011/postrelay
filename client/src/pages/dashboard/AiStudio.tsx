@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     SparklesIcon,
     ZapIcon,
@@ -132,8 +133,11 @@ export default function AiStudio() {
             setName("");
             setKeywords("");
             setInstructions("");
+            toast.success(`Auto-Engage rule "${rule.name}" created.`);
         } catch (err) {
-            setRuleError(err instanceof Error ? err.message : "Could not create Auto-Engage rule");
+            const msg = err instanceof Error ? err.message : "Could not create Auto-Engage rule";
+            setRuleError(msg);
+            toast.error(msg);
         } finally {
             setCreating(false);
         }
@@ -142,16 +146,19 @@ export default function AiStudio() {
     const handleToggleRule = async (rule: AiRule) => {
         const { rule: updated } = await api.updateRule(rule.id, { isActive: !rule.isActive });
         setRules((prev) => prev.map((r) => (r.id === rule.id ? updated : r)));
+        toast.success(`Rule "${rule.name}" ${updated.isActive ? "enabled" : "paused"}.`);
     };
 
     const handleDeleteRule = async (id: string) => {
         await api.deleteRule(id);
         setRules((prev) => prev.filter((r) => r.id !== id));
+        toast("Auto-Engage rule deleted.");
     };
 
     const handleDeleteGen = async (id: string) => {
         await api.deleteGeneration(id);
         setGenerations((prev) => prev.filter((g) => g.id !== id));
+        toast("Saved generation removed.");
     };
 
     const handleTestReply = async () => {

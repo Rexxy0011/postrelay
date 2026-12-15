@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import toast from "react-hot-toast";
 import {
     AlertCircleIcon,
     ArrowRightIcon,
@@ -119,12 +120,20 @@ export default function Login() {
         try {
             if (loginState) {
                 await login(email, password);
+                toast.success("Welcome back to PostRelay.");
             } else {
                 await register(name, email, password);
+                toast.success(
+                    isPaidPlanSelected
+                        ? "Account created. Continuing to checkout."
+                        : "Account created. Welcome to PostRelay."
+                );
             }
             navigate(nextPath, { replace: true });
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Authentication failed");
+            const msg = err instanceof Error ? err.message : "Authentication failed";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setLoading(false);
         }
@@ -136,9 +145,12 @@ export default function Login() {
         setGoogleLoading(true);
         try {
             await loginWithGoogle();
+            toast.success("Signed in with Google.");
             navigate(nextPath, { replace: true });
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Google sign-in failed");
+            const msg = err instanceof Error ? err.message : "Google sign-in failed";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setGoogleLoading(false);
         }
@@ -150,9 +162,13 @@ export default function Login() {
         setResetLoading(true);
         try {
             await sendPasswordReset(email);
-            setInfo(`Password reset link sent to ${email.trim()}. Check your inbox.`);
+            const msg = `Password reset link sent to ${email.trim()}. Check your inbox.`;
+            setInfo(msg);
+            toast.success("Password reset email sent.");
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not send password reset email");
+            const msg = err instanceof Error ? err.message : "Could not send password reset email";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setResetLoading(false);
         }
@@ -164,9 +180,12 @@ export default function Login() {
         setDemoLoading(true);
         try {
             await loginDemo();
-            navigate(nextPath);
+            toast.success("Demo workspace loaded.");
+            navigate(nextPath, { replace: true });
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not load demo workspace");
+            const msg = err instanceof Error ? err.message : "Could not load demo workspace";
+            setError(msg);
+            toast.error(msg);
         } finally {
             setDemoLoading(false);
         }

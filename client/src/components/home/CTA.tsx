@@ -1,4 +1,5 @@
 import { useState } from "react";
+import toast from "react-hot-toast";
 import { ArrowRightIcon, CheckCircle2Icon } from "lucide-react";
 import { api } from "@/services/api";
 import { sendNewsletterWeb3Forms } from "@/config/web3forms";
@@ -96,19 +97,23 @@ export default function CTA() {
             }
 
             setEmail("");
+            const successText = dbRes.alreadySubscribed
+                ? "You are already subscribed to the PostRelay newsletter."
+                : web3Sent
+                  ? "Subscribed! You are on the list for weekly playbooks."
+                  : "Subscribed! You are on the list for weekly updates.";
             setStatusMsg({
                 type: "success",
-                text: dbRes.alreadySubscribed
-                    ? "You are already subscribed to the PostRelay newsletter."
-                    : web3Sent
-                      ? "Subscribed! You are on the list for weekly playbooks."
-                      : "Subscribed! You are on the list for weekly updates.",
+                text: successText,
             });
+            toast.success(successText);
         } catch (err) {
+            const errText = err instanceof Error ? err.message : "Could not subscribe right now. Please try again.";
             setStatusMsg({
                 type: "error",
-                text: err instanceof Error ? err.message : "Could not subscribe right now. Please try again.",
+                text: errText,
             });
+            toast.error(errText);
         } finally {
             setSubmitting(false);
         }
