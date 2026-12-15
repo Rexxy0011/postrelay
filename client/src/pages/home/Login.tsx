@@ -38,7 +38,7 @@ function GoogleLogo({ className = "size-4.5" }: { className?: string }) {
 }
 
 function resolveSafeNext(raw: string | null, fallback = "/dashboard"): string {
-    if (!raw || !raw.startsWith("/dashboard")) return fallback;
+    if (!raw || (!raw.startsWith("/dashboard") && !raw.startsWith("/checkout"))) return fallback;
     return raw;
 }
 
@@ -86,7 +86,7 @@ export default function Login() {
         searchParams.get("mode") === "signup" || Boolean(initialEmail) || Boolean(selectedPlan);
     const defaultNextPath =
         selectedPlan === "pro" || selectedPlan === "agency"
-            ? `/dashboard/settings?checkout=${selectedPlan}&cycle=${selectedCycle}&from=pricing`
+            ? `/checkout?plan=${selectedPlan}&cycle=${selectedCycle}`
             : "/dashboard";
     const nextPath = resolveSafeNext(searchParams.get("next"), defaultNextPath);
     const planMeta = selectedPlan ? PLAN_SUMMARY[selectedPlan] : null;

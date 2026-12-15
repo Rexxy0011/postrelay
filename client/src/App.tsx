@@ -6,6 +6,7 @@ import Accounts from "@/pages/dashboard/Accounts";
 import Activity from "@/pages/dashboard/Activity";
 import AiStudio from "@/pages/dashboard/AiStudio";
 import Analytics from "@/pages/dashboard/Analytics";
+import Checkout from "@/pages/dashboard/Checkout";
 import CreatePost from "@/pages/dashboard/CreatePost";
 import Ideas from "@/pages/dashboard/Ideas";
 import Overview from "@/pages/dashboard/Overview";
@@ -17,6 +18,8 @@ export default function App() {
         <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/checkout" element={<Checkout />} />
+            <Route path="/dashboard/checkout" element={<Checkout />} />
             <Route path="/dashboard" element={<DashboardLayout />}>
                 <Route index element={<Overview />} />
                 <Route path="ideas" element={<Ideas />} />

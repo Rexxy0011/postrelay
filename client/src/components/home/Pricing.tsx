@@ -85,7 +85,7 @@ export default function Pricing() {
             return user ? "/dashboard" : "/login?mode=signup&plan=starter";
         }
         const apiPlan = planId === "studio" ? "agency" : "pro";
-        const checkoutPath = `/dashboard/settings?checkout=${apiPlan}&cycle=${billing}&from=pricing`;
+        const checkoutPath = `/checkout?plan=${apiPlan}&cycle=${billing}`;
         if (user) {
             return checkoutPath;
         }

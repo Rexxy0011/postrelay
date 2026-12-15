@@ -1,23 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
     ArrowRightIcon,
     CheckCircle2Icon,
     CheckIcon,
     CoinsIcon,
-    CopyIcon,
     CreditCardIcon,
     GlobeIcon,
     InfoIcon,
     LayersIcon,
     ReceiptIcon,
-    ShieldCheckIcon,
     SparklesIcon,
     XIcon,
     ZapIcon,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { api, type BillingInvoice, type CryptoCheckoutDetails } from "@/services/api";
+import { api, type BillingInvoice } from "@/services/api";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 
 const PLANS: Array<{
@@ -87,17 +85,11 @@ function getPlanLabel(plan: "starter" | "pro" | "agency"): string {
     return "Starter (Free)";
 }
 
-interface ActiveModalCheckout {
-    invoice: BillingInvoice;
-    cryptoDetails: CryptoCheckoutDetails | null;
-}
-
 export default function Settings() {
     const { user, setUser } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
-    const autoCheckoutRanRef = useRef(false);
 
     const [name, setName] = useState(user?.name || "");
     const [timezone, setTimezone] = useState(user?.timezone || "UTC");
@@ -124,27 +116,7 @@ export default function Settings() {
     const [cryptoCoin, setCryptoCoin] = useState<"USDT" | "BTC" | "ETH" | "SOL">("USDT");
     const [invoices, setInvoices] = useState<BillingInvoice[]>([]);
     const [checkoutBusy, setCheckoutBusy] = useState<string | null>(null);
-    const [activeCheckout, setActiveCheckout] = useState<ActiveModalCheckout | null>(null);
     const [pendingDowngrade, setPendingDowngrade] = useState<"starter" | "pro" | null>(null);
-    const [copiedAddr, setCopiedAddr] = useState(false);
-
-    // Interactive Stripe Test Mode card form state
-    const [cardName, setCardName] = useState(user?.name || "Alex Rivera");
-    const [cardNumber, setCardNumber] = useState("4242 4242 4242 4242");
-    const [cardExpiry, setCardExpiry] = useState("12/29");
-    const [cardCvc, setCardCvc] = useState("424");
-    const [cardError, setCardError] = useState<string | null>(null);
-
-    const formatCardInput = (raw: string) => {
-        const digits = raw.replace(/\D/g, "").slice(0, 16);
-        return digits.replace(/(\d{4})(?=\d)/g, "$1 ");
-    };
-
-    const formatExpiryInput = (raw: string) => {
-        const digits = raw.replace(/\D/g, "").slice(0, 4);
-        if (digits.length >= 3) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-        return digits;
-    };
 
     const refreshBilling = () => {
         api.getBillingStatus()
@@ -201,42 +173,12 @@ export default function Settings() {
         const rawCheckout = searchParams.get("checkout");
         const checkoutPlan: "pro" | "agency" | null =
             rawCheckout === "pro" ? "pro" : rawCheckout === "agency" || rawCheckout === "studio" ? "agency" : null;
-        if (checkoutPlan && !autoCheckoutRanRef.current && user) {
-            autoCheckoutRanRef.current = true;
+        if (checkoutPlan) {
             const cycleParam: "monthly" | "yearly" =
                 searchParams.get("cycle") === "yearly" ? "yearly" : "monthly";
-
-            if (PLAN_RANK[user.plan] >= PLAN_RANK[checkoutPlan]) {
-                redirectAfterPlanChange("upgrade", user.plan, user.plan);
-                return;
-            }
-
-            api.createCheckout({
-                plan: checkoutPlan,
-                billingCycle: cycleParam,
-                provider: "stripe",
-            })
-                .then((res) => {
-                    setBillingCycle(cycleParam);
-                    refreshBilling();
-                    setSearchParams({}, { replace: true });
-                    if (res.checkoutUrl && res.mode !== "simulator") {
-                        window.location.assign(res.checkoutUrl);
-                        return;
-                    }
-                    setCardError(null);
-                    setActiveCheckout({
-                        invoice: res.invoice,
-                        cryptoDetails: res.cryptoDetails,
-                    });
-                })
-                .catch((err) => {
-                    autoCheckoutRanRef.current = false;
-                    setSearchParams({}, { replace: true });
-                    setErrorMsg(err instanceof Error ? err.message : "Could not open plan checkout.");
-                });
+            navigate(`/checkout?plan=${checkoutPlan}&cycle=${cycleParam}`, { replace: true });
         }
-    }, [redirectAfterPlanChange, searchParams, setSearchParams, setUser, user]);
+    }, [navigate, redirectAfterPlanChange, searchParams, setSearchParams, setUser, user]);
 
     const handleSaveProfile = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -256,7 +198,7 @@ export default function Settings() {
 
     const currentPlan = user?.plan || "starter";
 
-    const handlePlanAction = async (planId: "starter" | "pro" | "agency") => {
+    const handlePlanAction = (planId: "starter" | "pro" | "agency") => {
         setSavedMsg(null);
         setErrorMsg(null);
 
@@ -268,31 +210,15 @@ export default function Settings() {
 
         if (planId === "starter") return;
 
-        setCheckoutBusy(planId);
-        try {
-            const res = await api.createCheckout({
-                plan: planId,
-                billingCycle,
-                provider: paymentProvider,
-                cryptoCurrency: paymentProvider === "cryptomus" ? cryptoCoin : undefined,
-            });
-            refreshBilling();
-
-            if (res.checkoutUrl && res.mode !== "simulator") {
-                window.location.assign(res.checkoutUrl);
-                return;
-            }
-
-            setCardError(null);
-            setActiveCheckout({
-                invoice: res.invoice,
-                cryptoDetails: res.cryptoDetails,
-            });
-        } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : "Could not initiate checkout.");
-        } finally {
-            setCheckoutBusy(null);
+        const params = new URLSearchParams({
+            plan: planId,
+            cycle: billingCycle,
+            provider: paymentProvider,
+        });
+        if (paymentProvider === "cryptomus") {
+            params.set("coin", cryptoCoin);
         }
+        navigate(`/checkout?${params.toString()}`);
     };
 
     const handleConfirmDowngrade = async () => {
@@ -314,106 +240,29 @@ export default function Settings() {
         }
     };
 
-    const handleCompleteSimulatedPayment = async (invoiceId: string) => {
-        setCardError(null);
-
-        if (activeCheckout?.invoice.id === invoiceId && activeCheckout.invoice.provider === "stripe") {
-            const digits = cardNumber.replace(/\s+/g, "");
-            if (digits.length < 15) {
-                setCardError("Enter a valid 16-digit test card number.");
-                return;
-            }
-            if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry.trim())) {
-                setCardError("Enter a valid expiry date in MM/YY format.");
-                return;
-            }
-            if (!/^\d{3,4}$/.test(cardCvc.trim())) {
-                setCardError("Enter a valid 3 or 4 digit CVC.");
-                return;
-            }
-
-            setCheckoutBusy("confirm");
-            await new Promise((r) => setTimeout(r, 550));
-
-            if (digits === "4000000000000002") {
-                await api.failTestInvoice(invoiceId).catch(() => {});
-                setActiveCheckout((prev) =>
-                    prev && prev.invoice.id === invoiceId
-                        ? { ...prev, invoice: { ...prev.invoice, status: "failed" } }
-                        : prev
-                );
-                refreshBilling();
-                setCheckoutBusy(null);
-                setCardError("Your card was declined. Try 4242 4242 4242 4242 for a successful test charge.");
-                return;
-            }
-            if (digits === "4000000000009995") {
-                await api.failTestInvoice(invoiceId).catch(() => {});
-                setActiveCheckout((prev) =>
-                    prev && prev.invoice.id === invoiceId
-                        ? { ...prev, invoice: { ...prev.invoice, status: "failed" } }
-                        : prev
-                );
-                refreshBilling();
-                setCheckoutBusy(null);
-                setCardError("Your card has insufficient funds. Try 4242 4242 4242 4242 instead.");
-                return;
-            }
-        } else {
-            setCheckoutBusy("confirm");
-        }
-
+    const handleCompletePendingInvoice = async (invoiceId: string) => {
         setErrorMsg(null);
+        setCheckoutBusy("confirm");
         try {
-            let targetInvoiceId = invoiceId;
-            if (activeCheckout?.invoice.id === invoiceId && activeCheckout.invoice.status !== "pending") {
-                const fresh = await api.createCheckout({
-                    plan: activeCheckout.invoice.plan,
-                    billingCycle: activeCheckout.invoice.billingCycle,
-                    provider: activeCheckout.invoice.provider,
-                    cryptoCurrency:
-                        activeCheckout.invoice.provider === "cryptomus"
-                            ? (activeCheckout.invoice.cryptoCurrency as "USDT" | "BTC" | "ETH" | "SOL" | undefined)
-                            : undefined,
-                });
-                targetInvoiceId = fresh.invoice.id;
-            }
-
             const previousPlan = currentPlan;
-            const { user: updated } = await api.completeTestInvoice(targetInvoiceId);
+            const { user: updated } = await api.completeTestInvoice(invoiceId);
             setUser(updated);
-            setActiveCheckout(null);
             refreshBilling();
             redirectAfterPlanChange("upgrade", previousPlan, updated.plan);
         } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : "Could not confirm test payment.");
+            setErrorMsg(err instanceof Error ? err.message : "Could not complete pending invoice.");
         } finally {
             setCheckoutBusy(null);
         }
     };
 
     const handleCancelInvoice = async (invoiceId: string) => {
-        if (activeCheckout?.invoice.id === invoiceId && activeCheckout.invoice.status !== "pending") {
-            setActiveCheckout(null);
-            setCardError(null);
-            return;
-        }
         try {
             await api.cancelInvoice(invoiceId);
-            if (activeCheckout?.invoice.id === invoiceId) {
-                setActiveCheckout(null);
-                setCardError(null);
-            }
             refreshBilling();
         } catch (err) {
             setErrorMsg(err instanceof Error ? err.message : "Could not cancel invoice.");
         }
-    };
-
-    const copyAddress = (addr: string) => {
-        void navigator.clipboard?.writeText(addr);
-        setCopiedAddr(true);
-        setTimeout(() => setCopiedAddr(false), 1800);
     };
 
     return (
@@ -757,7 +606,7 @@ export default function Settings() {
                                                 <div className="inline-flex items-center gap-2">
                                                     <button
                                                         type="button"
-                                                        onClick={() => void handleCompleteSimulatedPayment(inv.id)}
+                                                        onClick={() => void handleCompletePendingInvoice(inv.id)}
                                                         className="text-[#0f6896] hover:underline font-semibold"
                                                     >
                                                         Complete payment
@@ -783,216 +632,6 @@ export default function Settings() {
                     </div>
                 )}
             </div>
-
-            {/* Interactive Demo Checkout Modal (Stripe Test Card / Cryptomus Crypto Wallet) */}
-            {activeCheckout && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#162633]/50 backdrop-blur-xs">
-                    <div className="w-full max-w-md rounded-2xl bg-white border border-[#dce6ee] shadow-2xl overflow-hidden">
-                        <div className="px-5 py-4 bg-[#162633] text-white flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                                {activeCheckout.invoice.provider === "stripe" ? (
-                                    <CreditCardIcon className="size-4 text-[#8ce0ff]" />
-                                ) : (
-                                    <CoinsIcon className="size-4 text-[#8ce0ff]" />
-                                )}
-                                <span className="text-sm font-semibold">
-                                    {activeCheckout.invoice.provider === "stripe"
-                                        ? "Stripe Checkout"
-                                        : `Cryptomus ${activeCheckout.cryptoDetails?.coin || "USDT"} Invoice`}
-                                </span>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setActiveCheckout(null)}
-                                className="p-1 rounded-lg text-[#9bb3c5] hover:text-white"
-                                aria-label="Close checkout"
-                            >
-                                <XIcon className="size-4" />
-                            </button>
-                        </div>
-
-                        <div className="p-5 space-y-4">
-                            <div className="rounded-xl bg-[#f3f7fa] border border-[#dce6ee] p-3.5 flex items-center justify-between">
-                                <div>
-                                    <div className="text-xs text-[#5e7180] uppercase font-semibold">
-                                        PostRelay {activeCheckout.invoice.plan === "agency" ? "Studio" : "Pro"}
-                                    </div>
-                                    <div className="text-xs text-[#5e7180] capitalize">
-                                        {activeCheckout.invoice.billingCycle} billing
-                                    </div>
-                                </div>
-                                <div className="text-xl font-bold text-[#162633] tabular-nums">
-                                    ${activeCheckout.invoice.amountUsd.toFixed(2)}
-                                </div>
-                            </div>
-
-                            {activeCheckout.invoice.provider === "stripe" ? (
-                                <div className="space-y-3 text-xs">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="text-[11px] text-[#5e7180]">Quick test cards:</span>
-                                        {[
-                                            { label: "Approve (4242)", num: "4242 4242 4242 4242" },
-                                            { label: "Decline (0002)", num: "4000 0000 0000 0002" },
-                                            { label: "No funds (9995)", num: "4000 0000 0000 9995" },
-                                        ].map((preset) => (
-                                            <button
-                                                key={preset.label}
-                                                type="button"
-                                                onClick={() => {
-                                                    setCardNumber(preset.num);
-                                                    setCardError(null);
-                                                }}
-                                                className="px-2 py-0.5 rounded-md bg-[#edf6fb] hover:bg-[#d5f3ff] text-[#0f6896] text-[11px] font-medium transition-colors"
-                                            >
-                                                {preset.label}
-                                            </button>
-                                        ))}
-                                    </div>
-
-                                    <div className="space-y-2.5">
-                                        <div>
-                                            <label className="block text-[11px] font-medium text-[#3d4e5c] mb-1">
-                                                Cardholder name
-                                            </label>
-                                            <input
-                                                type="text"
-                                                value={cardName}
-                                                onChange={(e) => setCardName(e.target.value)}
-                                                placeholder="Name on card"
-                                                className="w-full rounded-xl border border-[#d9e4ec] bg-[#f8fbfd] focus:bg-white px-3 py-2 text-xs text-[#162633] outline-[#0f6896]"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="block text-[11px] font-medium text-[#3d4e5c] mb-1">
-                                                Card number
-                                            </label>
-                                            <input
-                                                type="text"
-                                                inputMode="numeric"
-                                                value={cardNumber}
-                                                onChange={(e) => {
-                                                    setCardNumber(formatCardInput(e.target.value));
-                                                    setCardError(null);
-                                                }}
-                                                placeholder="4242 4242 4242 4242"
-                                                className="w-full rounded-xl border border-[#d9e4ec] bg-[#f8fbfd] focus:bg-white px-3 py-2 font-mono text-xs text-[#162633] outline-[#0f6896]"
-                                            />
-                                        </div>
-                                        <div className="grid grid-cols-2 gap-2.5">
-                                            <div>
-                                                <label className="block text-[11px] font-medium text-[#3d4e5c] mb-1">
-                                                    Expiry (MM/YY)
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    inputMode="numeric"
-                                                    value={cardExpiry}
-                                                    onChange={(e) => {
-                                                        setCardExpiry(formatExpiryInput(e.target.value));
-                                                        setCardError(null);
-                                                    }}
-                                                    placeholder="12/29"
-                                                    className="w-full rounded-xl border border-[#d9e4ec] bg-[#f8fbfd] focus:bg-white px-3 py-2 font-mono text-xs text-[#162633] outline-[#0f6896]"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-[11px] font-medium text-[#3d4e5c] mb-1">
-                                                    CVC
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    inputMode="numeric"
-                                                    maxLength={4}
-                                                    value={cardCvc}
-                                                    onChange={(e) => {
-                                                        setCardCvc(e.target.value.replace(/\D/g, "").slice(0, 4));
-                                                        setCardError(null);
-                                                    }}
-                                                    placeholder="424"
-                                                    className="w-full rounded-xl border border-[#d9e4ec] bg-[#f8fbfd] focus:bg-white px-3 py-2 font-mono text-xs text-[#162633] outline-[#0f6896]"
-                                                />
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {cardError && (
-                                        <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] text-rose-700">
-                                            {cardError}
-                                        </div>
-                                    )}
-                                </div>
-                            ) : (
-                                activeCheckout.cryptoDetails && (
-                                    <div className="space-y-3 text-xs">
-                                        <div className="rounded-xl border border-[#dce6ee] p-3.5 bg-white space-y-2">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[#5e7180]">Amount due</span>
-                                                <span className="font-bold text-[#162633] tabular-nums">
-                                                    {activeCheckout.cryptoDetails.cryptoAmount}{" "}
-                                                    {activeCheckout.cryptoDetails.coin}
-                                                </span>
-                                            </div>
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[#5e7180]">Network</span>
-                                                <span className="font-medium text-[#0f6896]">
-                                                    {activeCheckout.cryptoDetails.network}
-                                                </span>
-                                            </div>
-                                            <div className="pt-2 border-t border-[#eef3f7]">
-                                                <div className="text-[11px] text-[#5e7180] mb-1">
-                                                    Deposit address
-                                                </div>
-                                                <div className="flex items-center gap-2">
-                                                    <code className="flex-1 truncate rounded-lg bg-[#f3f7fa] px-2.5 py-1.5 text-[11px] text-[#162633]">
-                                                        {activeCheckout.cryptoDetails.address}
-                                                    </code>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            copyAddress(activeCheckout.cryptoDetails!.address)
-                                                        }
-                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#edf6fb] text-[#0f6896] font-medium hover:bg-[#d5f3ff]"
-                                                    >
-                                                        <CopyIcon className="size-3" />
-                                                        {copiedAddr ? "Copied" : "Copy"}
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )
-                            )}
-
-                            <p className="text-[11px] text-[#5e7180] leading-relaxed">
-                                Upgrades take effect immediately. All plan upgrade charges are final and non-refundable.
-                            </p>
-
-                            <div className="flex items-center gap-2 pt-1">
-                                <button
-                                    type="button"
-                                    disabled={checkoutBusy === "confirm"}
-                                    onClick={() => void handleCompleteSimulatedPayment(activeCheckout.invoice.id)}
-                                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-full bg-[#8ce0ff] hover:bg-[#64d2ff] text-[#162633] text-xs font-semibold transition-colors disabled:opacity-50"
-                                >
-                                    <ShieldCheckIcon className="size-4" />
-                                    {checkoutBusy === "confirm"
-                                        ? "Processing payment..."
-                                        : activeCheckout.invoice.provider === "stripe"
-                                          ? `Pay $${activeCheckout.invoice.amountUsd.toFixed(2)}`
-                                          : "Confirm Payment & Upgrade"}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => void handleCancelInvoice(activeCheckout.invoice.id)}
-                                    className="px-4 py-2.5 rounded-full border border-[#dce6ee] text-xs font-medium text-[#5e7180] hover:text-[#162633]"
-                                >
-                                    {activeCheckout.invoice.status === "pending" ? "Cancel" : "Close"}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
 
             {/* Downgrade / Switch to Free Confirmation Modal */}
             {pendingDowngrade && (
