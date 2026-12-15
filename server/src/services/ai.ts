@@ -4,9 +4,9 @@ import { storeMediaBuffer } from "./storage.js";
 
 export type AiMode = "gemini" | "fallback";
 
-export const PRIMARY_TEXT_MODEL = (process.env.GEMINI_MODEL || "gemini-4-neon").trim();
-export const FREE_TIER_FALLBACK_MODEL = "gemini-4-hydrogen";
+export const PRIMARY_TEXT_MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
 export const FAST_BACKUP_MODEL = "gemini-3.5-flash-lite";
+export const SECONDARY_BACKUP_MODEL = "gemini-4-hydrogen";
 export const PRIMARY_IMAGE_MODEL = (process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1").trim();
 export const BACKUP_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 
@@ -44,7 +44,7 @@ function getClient(): GoogleGenAI | null {
     return new GoogleGenAI({
         apiKey,
         httpOptions: {
-            timeout: 18_000,
+            timeout: 22_000,
             retryOptions: { attempts: 1 },
         },
     });
@@ -52,11 +52,11 @@ function getClient(): GoogleGenAI | null {
 
 async function runGeminiText(
     client: GoogleGenAI,
-    params: { input: string; systemInstruction?: string }
+    params: { input: string; systemInstruction?: string; thinkingLevel?: "low" | "medium" | "high" }
 ): Promise<{ text: string; modelUsed: string } | null> {
     const now = Date.now();
     const orderedModels = Array.from(
-        new Set([PRIMARY_TEXT_MODEL, FREE_TIER_FALLBACK_MODEL, FAST_BACKUP_MODEL])
+        new Set([PRIMARY_TEXT_MODEL, FAST_BACKUP_MODEL, SECONDARY_BACKUP_MODEL])
     );
     const candidates = orderedModels.filter(
         (m) => m === FAST_BACKUP_MODEL || (skippedModelsUntil.get(m) ?? 0) <= now
@@ -66,12 +66,13 @@ async function runGeminiText(
     const effectiveSystemInstruction = params.systemInstruction
         ? `${params.systemInstruction} ${noLongDashRule}`
         : noLongDashRule;
+    const requestedThinking = params.thinkingLevel ?? "medium";
 
     for (let i = 0; i < candidates.length; i++) {
         const model = candidates[i];
-        const isLastResort = model === FAST_BACKUP_MODEL;
-        const maxAttempts = isLastResort ? 3 : 1;
-        const timeoutMs = isLastResort ? 18_000 : 8_000;
+        const isPrimaryFree = model === FAST_BACKUP_MODEL;
+        const maxAttempts = isPrimaryFree ? 4 : 1;
+        const timeoutMs = isPrimaryFree ? 22_000 : 10_000;
 
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
@@ -80,6 +81,9 @@ async function runGeminiText(
                         model,
                         system_instruction: effectiveSystemInstruction,
                         input: params.input,
+                        generation_config: {
+                            thinking_level: requestedThinking,
+                        },
                         store: false,
                     },
                     { retries: { strategy: "none" }, timeout_ms: timeoutMs }
@@ -92,19 +96,19 @@ async function runGeminiText(
                 const msg = err instanceof Error ? err.message : String(err);
                 const isTransient = /503|high demand|timeout|aborted|overloaded|500|502|504/i.test(msg);
 
-                if (isLastResort && isTransient && attempt < maxAttempts) {
+                if (isPrimaryFree && isTransient && attempt < maxAttempts) {
                     console.warn(
                         `[AI] Model ${model} transient error on attempt ${attempt}/${maxAttempts} (${msg}); retrying...`
                     );
-                    await sleep(attempt * 800);
+                    await sleep(attempt * 700);
                     continue;
                 }
 
                 if (/limit:\s*0\b/i.test(msg)) {
                     skippedModelsUntil.set(model, Date.now() + 30 * 60 * 1000);
-                } else if (!isLastResort && /429|rate limit/i.test(msg)) {
-                    skippedModelsUntil.set(model, Date.now() + 3 * 60 * 1000);
-                } else if (!isLastResort && isTransient) {
+                } else if (!isPrimaryFree && /429|rate limit/i.test(msg)) {
+                    skippedModelsUntil.set(model, Date.now() + 10 * 60 * 1000);
+                } else if (!isPrimaryFree && isTransient) {
                     skippedModelsUntil.set(model, Date.now() + 60 * 1000);
                 }
 
@@ -345,6 +349,7 @@ export async function suggestHashtags(topic: string, platforms: string[]): Promi
 
     try {
         const result = await runGeminiText(client, {
+            thinkingLevel: "low",
             input: `Suggest 8 high-performing, relevant social media hashtags for this post/topic (${platforms.join(", ") || "general"}): "${topic}". Return ONLY space-separated hashtags starting with #.`,
         });
         const parsed = extractHashtags(result?.text || "");
@@ -366,18 +371,16 @@ export async function generateAutoReply(params: {
 }): Promise<{ reply: string; providerMode: AiMode }> {
     const client = getClient();
     if (client) {
-        try {
-            const result = await runGeminiText(client, {
-                systemInstruction: `You write concise, natural, human social media comment replies on ${params.platform}. Tone: ${params.tone}. Never use em-dashes or en-dashes. Additional instructions: ${params.instructions || "Be helpful and invite further conversation."}. Return only the reply text.`,
-                input: `Incoming comment: "${params.commentText}"`,
-            });
-            const text = result?.text;
-            if (text) {
-                return { reply: text, providerMode: "gemini" };
-            }
-        } catch (err) {
-            console.warn("[AI] Auto-reply fallback:", err instanceof Error ? err.message : err);
+        const result = await runGeminiText(client, {
+            thinkingLevel: "low",
+            systemInstruction: `You write concise, natural, human social media comment replies on ${params.platform}. Tone: ${params.tone}. Directly answer the person's specific question or comment in 1-2 short sentences with zero corporate fluff or canned phrases. Never use em-dashes or en-dashes. Additional instructions: ${params.instructions || "Be helpful and invite further conversation."}. Return only the reply text.`,
+            input: `Incoming comment: "${params.commentText}"`,
+        });
+        const text = result?.text;
+        if (!text) {
+            throw new AiTemporaryUnavailableError();
         }
+        return { reply: text, providerMode: "gemini" };
     }
 
     const tone = params.tone.toLowerCase();
