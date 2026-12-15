@@ -11,7 +11,6 @@ import {
     CreditCardIcon,
     LockIcon,
     ShieldCheckIcon,
-    SparklesIcon,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { getPlanLimits, type PlanTier } from "@/config/plans";
@@ -381,105 +380,113 @@ export default function Checkout() {
                                 </p>
                             </div>
 
-                            {/* Plan Switcher + Billing Cycle Controls */}
-                            <div className="rounded-2xl bg-[#fbfdfe] border border-[#dce6ee] p-5 space-y-4">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-semibold text-[#162633]">Selected plan</span>
-                                    <div className="inline-flex rounded-full bg-[#f3f7fa] border border-[#dce6ee] p-0.5">
-                                        {(["pro", "agency"] as const).map((tier) => (
+                            {/* Unified Order Summary Card */}
+                            <div className="rounded-3xl bg-[#fbfdfe] border border-[#dce6ee] shadow-xs overflow-hidden">
+                                {/* Plan & Cycle Selectors */}
+                                <div className="p-6 space-y-3.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-medium text-[#5e7180]">Plan</span>
+                                        <div className="inline-flex rounded-full bg-[#f3f7fa] border border-[#dce6ee] p-0.5">
+                                            {(["pro", "agency"] as const).map((tier) => (
+                                                <button
+                                                    key={tier}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setPlan(tier);
+                                                        setError(null);
+                                                    }}
+                                                    className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                                                        plan === tier
+                                                            ? "bg-[#162633] text-white"
+                                                            : "text-[#5e7180] hover:text-[#162633]"
+                                                    }`}
+                                                >
+                                                    {PAID_PLANS[tier].name}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-medium text-[#5e7180]">Billing cycle</span>
+                                        <div className="inline-flex rounded-full bg-[#f3f7fa] border border-[#dce6ee] p-0.5">
                                             <button
-                                                key={tier}
                                                 type="button"
-                                                onClick={() => {
-                                                    setPlan(tier);
-                                                    setError(null);
-                                                }}
-                                                className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
-                                                    plan === tier
-                                                        ? "bg-[#162633] text-white"
+                                                onClick={() => setCycle("monthly")}
+                                                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                                                    cycle === "monthly"
+                                                        ? "bg-white text-[#162633] shadow-2xs"
                                                         : "text-[#5e7180] hover:text-[#162633]"
                                                 }`}
                                             >
-                                                {PAID_PLANS[tier].name}
+                                                Monthly
                                             </button>
-                                        ))}
+                                            <button
+                                                type="button"
+                                                onClick={() => setCycle("yearly")}
+                                                className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                                                    cycle === "yearly"
+                                                        ? "bg-white text-[#162633] shadow-2xs"
+                                                        : "text-[#5e7180] hover:text-[#162633]"
+                                                }`}
+                                            >
+                                                <span>Yearly</span>
+                                                <span className="text-[10px] font-semibold text-[#0f6896]">-25%</span>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
 
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-semibold text-[#162633]">Billing cycle</span>
-                                    <div className="inline-flex rounded-full bg-[#f3f7fa] border border-[#dce6ee] p-0.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => setCycle("monthly")}
-                                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
-                                                cycle === "monthly"
-                                                    ? "bg-white text-[#162633] shadow-2xs"
-                                                    : "text-[#5e7180] hover:text-[#162633]"
-                                            }`}
-                                        >
-                                            Monthly
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setCycle("yearly")}
-                                            className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium transition-colors ${
-                                                cycle === "yearly"
-                                                    ? "bg-white text-[#162633] shadow-2xs"
-                                                    : "text-[#5e7180] hover:text-[#162633]"
-                                            }`}
-                                        >
-                                            <span>Yearly</span>
-                                            <span className="text-[10px] font-semibold text-[#0f6896]">-25%</span>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className="pt-4 border-t border-[#e9f0f5] space-y-2">
-                                    <div className="flex items-baseline justify-between">
+                                {/* Itemized Price Breakdown */}
+                                <div className="px-6 py-5 border-t border-[#e9f0f5] bg-[#f8fbfd] space-y-2.5">
+                                    <div className="flex items-baseline justify-between gap-3">
                                         <div>
                                             <div className="text-sm font-semibold text-[#162633]">
                                                 PostRelay {planSpec.name}
                                             </div>
-                                            <div className="text-xs text-[#5e7180]">
-                                                ${monthlyRate}/month ·{" "}
-                                                {cycle === "yearly"
-                                                    ? `billed annually (save $${yearlySavings}/yr)`
-                                                    : "billed monthly"}
+                                            <div className="text-xs text-[#5e7180] mt-0.5">
+                                                ${monthlyRate}/month · {cycle === "yearly" ? "billed annually" : "billed monthly"}
                                             </div>
                                         </div>
                                         <div className="text-2xl font-bold text-[#162633] tabular-nums">
                                             ${totalDue.toFixed(2)}
                                         </div>
                                     </div>
-                                    <div className="flex items-center justify-between text-[11px] text-[#5e7180] pt-2 border-t border-[#eef3f7]">
-                                        <span>Total due today (USD)</span>
-                                        <span className="font-semibold text-[#162633] tabular-nums">
+
+                                    {cycle === "yearly" && (
+                                        <div className="flex items-center justify-between text-xs text-[#116b52]">
+                                            <span>Annual savings (-25%)</span>
+                                            <span className="font-semibold tabular-nums">-${yearlySavings.toFixed(2)}/yr</span>
+                                        </div>
+                                    )}
+
+                                    <div className="flex items-center justify-between text-xs pt-2.5 border-t border-[#e6eef4]">
+                                        <span className="font-medium text-[#3d4e5c]">Total due today (USD)</span>
+                                        <span className="font-bold text-[#162633] tabular-nums">
                                             ${totalDue.toFixed(2)}
                                         </span>
                                     </div>
                                 </div>
-                            </div>
 
-                            {/* Included Benefits Checklist */}
-                            <div className="rounded-2xl bg-[#162633] text-white p-5 space-y-3.5">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8ce0ff]">
-                                        <SparklesIcon className="size-3.5" />
-                                        Included with {planSpec.name}
-                                    </span>
-                                    <span className="text-[11px] text-[#9bb3c5]">
-                                        Current: {getPlanLimits(user.plan).shortLabel}
-                                    </span>
+                                {/* Quiet Included Benefits Section */}
+                                <div className="p-6 border-t border-[#e9f0f5] space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5e7180]">
+                                            What&apos;s included
+                                        </span>
+                                        <span className="text-[11px] text-[#7c92a2]">
+                                            {getPlanLimits(user.plan).shortLabel} → {planSpec.name}
+                                        </span>
+                                    </div>
+                                    <ul className="space-y-2 text-xs text-[#3d4e5c]">
+                                        {planSpec.benefits.map((perk) => (
+                                            <li key={perk} className="flex items-start gap-2.5 leading-snug">
+                                                <CheckIcon className="size-3.5 text-[#0f6896] shrink-0 mt-0.5 stroke-[2.5]" />
+                                                <span>{perk}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
                                 </div>
-                                <ul className="space-y-2 text-xs text-[#d8e8f3]">
-                                    {planSpec.benefits.map((perk) => (
-                                        <li key={perk} className="flex items-start gap-2">
-                                            <CheckIcon className="size-3.5 text-[#8ce0ff] shrink-0 mt-0.5" />
-                                            <span>{perk}</span>
-                                        </li>
-                                    ))}
-                                </ul>
                             </div>
                         </div>
 
