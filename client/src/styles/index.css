@@ -1,0 +1,267 @@
+@import "tailwindcss";
+
+@theme {
+    /* Glacier Sky & Deep Ocean Palette (Buffer Structural Formula) */
+    --color-brand-primary: #8ce0ff;
+    --color-brand-hover: #64d2ff;
+    --color-brand-soft: #edfaff;
+    --color-brand-tint: #d5f3ff;
+    --color-brand-accent: #0f6896;
+    --color-brand-mid: #20374a;
+    --color-brand-dark: #162633;
+
+    --color-bg: #fbfdfe;
+    --color-surface-light: #f3f7fa;
+    --color-surface-mid: #e9f0f5;
+    --color-border-soft: #d9e4ec;
+    --color-text: #162633;
+    --color-ink: #162633;
+    --color-ink-secondary: #3d4e5c;
+    --color-ink-muted: #5e7180;
+
+    --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    --font-serif: "Plus Jakarta Sans", "Figtree", ui-sans-serif, system-ui, sans-serif;
+    --font-heading: "Plus Jakarta Sans", "Figtree", ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+    --step--2: clamp(12.8px, 0.7863rem + 0.0687vi, 13.5px);
+    --step--1: clamp(14.3px, 0.8703rem + 0.1172vi, 15.5px);
+    --step-0: clamp(16px, 0.9565rem + 0.2174vi, 18px);
+    --step-1: clamp(20px, 1.1632rem + 0.4341vi, 24px);
+    --step-2: clamp(25px, 1.4107rem + 0.7591vi, 32px);
+    --step-3: clamp(31.3px, 1.7056rem + 1.2375vi, 42.6px);
+    --step-4: clamp(39.1px, 2.0551rem + 1.9315vi, 56.8px);
+    --step-5: clamp(48.8px, 2.4663rem + 2.9271vi, 75.8px);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    letter-spacing: 0.0075em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+button {
+    cursor: pointer;
+}
+
+.buffer-heading {
+    font-family: var(--font-heading);
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: #162633;
+}
+
+.buffer-eyebrow {
+    font-family: var(--font-sans);
+    font-size: var(--step--1);
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0.0625em;
+    text-transform: uppercase;
+}
+
+.shadow-raised {
+    box-shadow:
+        0 0.25rem 0.75rem -0.125rem rgba(22, 38, 51, 0.08),
+        0 0 0.0625rem 0.0625rem rgba(22, 38, 51, 0.05);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: #c8d6e0;
+    border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #9fb4c4;
+}
+
+/* Buffer-style symmetric hero grid in Warm Alabaster White */
+.hero-grid-shell {
+    --tile-size: 2.5rem;
+    --hero-bg: #faf8f5;
+    --hero-grid-line: #ede9e1;
+}
+
+@media (min-width: 40rem) {
+    .hero-grid-shell {
+        --tile-size: 3rem;
+    }
+}
+
+@media (min-width: 84rem) {
+    .hero-grid-shell {
+        --tile-size: 3.375rem;
+    }
+}
+
+.hero-grid-half {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, var(--tile-size));
+    grid-template-rows: repeat(auto-fill, var(--tile-size));
+    background-size: 100% 100%, 100% 100%, var(--tile-size) var(--tile-size), var(--tile-size) var(--tile-size);
+}
+
+.hero-grid-leading {
+    direction: rtl;
+    background-image:
+        linear-gradient(to top, var(--hero-bg) 0%, transparent 16%, transparent 84%, var(--hero-bg) 100%),
+        linear-gradient(to right, var(--hero-bg) 0%, transparent 18%),
+        linear-gradient(to left, var(--hero-grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--hero-grid-line) 1px, transparent 1px);
+    background-position: 0 0, 0 0, 100% 0, 100% 0;
+}
+
+.hero-grid-trailing {
+    direction: ltr;
+    background-image:
+        linear-gradient(to top, var(--hero-bg) 0%, transparent 16%, transparent 84%, var(--hero-bg) 100%),
+        linear-gradient(to left, var(--hero-bg) 0%, transparent 18%),
+        linear-gradient(to right, var(--hero-grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--hero-grid-line) 1px, transparent 1px);
+    background-position: 0 0, 0 0, 0 0, 0 0;
+}
+
+.hero-tile-box {
+    width: var(--tile-size);
+    height: var(--tile-size);
+    background-color: #ffffff;
+    border-radius: 0.25rem;
+    box-shadow:
+        0 0.25rem 0.75rem -0.125rem rgba(28, 25, 23, 0.08),
+        0 0 0.0625rem 0.0625rem rgba(28, 25, 23, 0.05);
+}
+
+.hero-tile-slot {
+    grid-column-start: var(--col-xs, var(--col-sm, var(--col-lg)));
+    grid-row-start: var(--row-xs, var(--row-sm, var(--row-lg)));
+}
+
+@media (min-width: 40rem) {
+    .hero-tile-slot {
+        grid-column-start: var(--col-sm, var(--col-lg));
+        grid-row-start: var(--row-sm, var(--row-lg));
+    }
+}
+
+@media (min-width: 64rem) {
+    .hero-tile-slot {
+        grid-column-start: var(--col-lg);
+        grid-row-start: var(--row-lg);
+    }
+}
+
+/* Workspace Bento Stage Micro-Animations */
+@keyframes stageFloat {
+    0%, 100% {
+        transform: translate3d(0, 0, 0);
+    }
+    50% {
+        transform: translate3d(0, -5px, 0);
+    }
+}
+
+@keyframes stageFloatAlt {
+    0%, 100% {
+        transform: translate3d(0, 0, 0);
+    }
+    50% {
+        transform: translate3d(0, 4px, 0);
+    }
+}
+
+@keyframes stageShimmer {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(200%);
+    }
+}
+
+@keyframes stagePopIn {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, 8px, 0) scale(0.96);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+@keyframes stageClickRipple {
+    0% {
+        transform: scale(0.7);
+        opacity: 0.85;
+    }
+    100% {
+        transform: scale(1.75);
+        opacity: 0;
+    }
+}
+
+@keyframes stageCursorBlink {
+    0%, 49% {
+        opacity: 1;
+    }
+    50%, 100% {
+        opacity: 0;
+    }
+}
+
+.animate-stage-float {
+    animation: stageFloat 5.2s ease-in-out infinite;
+    will-change: transform;
+}
+
+.animate-stage-float-alt {
+    animation: stageFloatAlt 6s ease-in-out infinite;
+    will-change: transform;
+}
+
+.animate-stage-shimmer {
+    animation: stageShimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-stage-pop {
+    animation: stagePopIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-stage-ripple {
+    animation: stageClickRipple 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-stage-caret {
+    animation: stageCursorBlink 0.9s step-end infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-stage-float,
+    .animate-stage-float-alt,
+    .animate-stage-shimmer,
+    .animate-stage-pop,
+    .animate-stage-ripple,
+    .animate-stage-caret {
+        animation: none !important;
+    }
+}
