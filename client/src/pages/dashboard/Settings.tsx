@@ -57,13 +57,21 @@ const PLANS: Array<{
 ];
 
 const TIMEZONES = [
+    "Africa/Lagos",
+    "Africa/Accra",
+    "Africa/Nairobi",
+    "Africa/Johannesburg",
     "UTC",
-    "America/New_York",
-    "America/Los_Angeles",
     "Europe/London",
     "Europe/Berlin",
+    "America/New_York",
+    "America/Chicago",
+    "America/Los_Angeles",
+    "America/Toronto",
+    "Asia/Dubai",
     "Asia/Kolkata",
     "Asia/Tokyo",
+    "Australia/Sydney",
 ];
 
 const CRYPTO_COINS: Array<{ value: "USDT" | "BTC" | "ETH" | "SOL"; label: string }> = [
