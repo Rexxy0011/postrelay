@@ -4,6 +4,8 @@ import {
     AlertCircleIcon,
     ArrowRightIcon,
     CheckCircle2Icon,
+    EyeIcon,
+    EyeOffIcon,
     LockIcon,
     MailIcon,
     PlayIcon,
@@ -50,6 +52,7 @@ export default function Login() {
     const [name, setName] = useState("");
     const [email, setEmail] = useState(initialEmail);
     const [password, setPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [googleLoading, setGoogleLoading] = useState(false);
     const [demoLoading, setDemoLoading] = useState(false);
@@ -221,14 +224,22 @@ export default function Login() {
                             <div className="relative">
                                 <LockIcon className="size-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5e7180]" />
                                 <input
-                                    type="password"
+                                    type={showPassword ? "text" : "password"}
                                     required
                                     minLength={6}
                                     placeholder="••••••••"
-                                    className="w-full pl-10 pr-4 py-2.5 bg-white outline-[#0f6896] border border-[#d9e4ec] rounded-full text-[#162633]"
+                                    className="w-full pl-10 pr-11 py-2.5 bg-white outline-[#0f6896] border border-[#d9e4ec] rounded-full text-[#162633]"
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
                                 />
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPassword((v) => !v)}
+                                    aria-label={showPassword ? "Hide password" : "Show password"}
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-[#5e7180] hover:text-[#162633] transition-colors"
+                                >
+                                    {showPassword ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
+                                </button>
                             </div>
                         </div>
 
