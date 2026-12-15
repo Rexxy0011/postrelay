@@ -206,19 +206,14 @@ export default function Checkout() {
     const yearlySavings = (planSpec.monthlyUsd - planSpec.yearlyMonthlyUsd) * 12;
     const alreadyCovered = PLAN_RANK[user.plan] >= PLAN_RANK[plan];
 
-    const finishAndRedirect = (fromPlan: PlanTier, updatedPlan: PlanTier) => {
-        const payload = { type: "upgrade" as const, fromPlan, toPlan: updatedPlan };
-        sessionStorage.setItem("postrelay_plan_change", JSON.stringify(payload));
+    const finishAndRedirect = (updatedPlan: PlanTier) => {
         window.dispatchEvent(new Event("postrelay:workspace-refresh"));
         toast.success(
             `Upgraded to PostRelay ${updatedPlan === "agency" ? "Studio" : "Pro"}. Your new features are active.`
         );
         setConfirmedPlan(updatedPlan === "agency" ? "agency" : "pro");
         setTimeout(() => {
-            navigate(`/dashboard?plan_changed=upgrade&plan=${updatedPlan}`, {
-                replace: true,
-                state: { planChange: payload },
-            });
+            navigate("/dashboard", { replace: true });
         }, 650);
     };
 
@@ -247,7 +242,6 @@ export default function Checkout() {
             return;
         }
 
-        const previousPlan = user.plan;
         setSubmitting(true);
         try {
             const checkoutRes = await api.createCheckout({
@@ -280,7 +274,7 @@ export default function Checkout() {
 
             const { user: updated } = await api.completeTestInvoice(checkoutRes.invoice.id);
             setUser(updated);
-            finishAndRedirect(previousPlan, updated.plan);
+            finishAndRedirect(updated.plan);
         } catch (err) {
             const msg = err instanceof Error ? err.message : "Payment could not be completed.";
             setError(msg);
@@ -293,7 +287,6 @@ export default function Checkout() {
     const handleCryptoConfirm = async () => {
         if (alreadyCovered || submitting) return;
         setError(null);
-        const previousPlan = user.plan;
         setSubmitting(true);
         try {
             let invoiceId = cryptoInvoice?.key === cryptoKey ? cryptoInvoice.invoice.id : null;
@@ -314,7 +307,7 @@ export default function Checkout() {
             await new Promise((r) => setTimeout(r, 450));
             const { user: updated } = await api.completeTestInvoice(invoiceId);
             setUser(updated);
-            finishAndRedirect(previousPlan, updated.plan);
+            finishAndRedirect(updated.plan);
         } catch (err) {
             const msg = err instanceof Error ? err.message : "Could not confirm crypto payment.";
             setError(msg);

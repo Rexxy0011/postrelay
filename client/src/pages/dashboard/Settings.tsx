@@ -127,18 +127,10 @@ export default function Settings() {
             .catch(() => {});
     };
 
-    const redirectAfterPlanChange = useCallback(
-        (type: "upgrade" | "downgrade", fromPlan: "starter" | "pro" | "agency", toPlan: "starter" | "pro" | "agency") => {
-            const payload = { type, fromPlan, toPlan };
-            sessionStorage.setItem("postrelay_plan_change", JSON.stringify(payload));
-            window.dispatchEvent(new Event("postrelay:workspace-refresh"));
-            navigate(`/dashboard?plan_changed=${type}&plan=${toPlan}`, {
-                replace: true,
-                state: { planChange: payload },
-            });
-        },
-        [navigate]
-    );
+    const redirectAfterPlanChange = useCallback(() => {
+        window.dispatchEvent(new Event("postrelay:workspace-refresh"));
+        navigate("/dashboard", { replace: true });
+    }, [navigate]);
 
     useEffect(() => {
         refreshBilling();
@@ -156,11 +148,11 @@ export default function Settings() {
         const billingStatus = searchParams.get("billing");
         if (billingStatus === "success" || billingStatus === "cancelled") {
             if (billingStatus === "success") {
-                const previousPlan = user?.plan || "starter";
                 api.me()
                     .then((r) => {
                         setUser(r.user);
-                        redirectAfterPlanChange("upgrade", previousPlan, r.user.plan);
+                        toast.success(`Upgraded to PostRelay ${getPlanLabel(r.user.plan)}.`);
+                        redirectAfterPlanChange();
                     })
                     .catch(() => {
                         setSearchParams({}, { replace: true });
@@ -179,7 +171,7 @@ export default function Settings() {
                 searchParams.get("cycle") === "yearly" ? "yearly" : "monthly";
             navigate(`/checkout?plan=${checkoutPlan}&cycle=${cycleParam}`, { replace: true });
         }
-    }, [navigate, redirectAfterPlanChange, searchParams, setSearchParams, setUser, user]);
+    }, [navigate, redirectAfterPlanChange, searchParams, setSearchParams, setUser]);
 
     const handleSaveProfile = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -228,7 +220,6 @@ export default function Settings() {
     const handleConfirmDowngrade = async () => {
         if (!pendingDowngrade) return;
         const target = pendingDowngrade;
-        const previousPlan = currentPlan;
         setCheckoutBusy(target);
         setErrorMsg(null);
         setSavedMsg(null);
@@ -241,7 +232,7 @@ export default function Settings() {
                     ? "Switched to Starter (Free). Paid features turned off."
                     : "Downgraded to Pro. Studio features turned off."
             );
-            redirectAfterPlanChange("downgrade", previousPlan, updated.plan);
+            redirectAfterPlanChange();
         } catch (err) {
             const msg = err instanceof Error ? err.message : "Could not update plan.";
             setErrorMsg(msg);
@@ -255,12 +246,11 @@ export default function Settings() {
         setErrorMsg(null);
         setCheckoutBusy("confirm");
         try {
-            const previousPlan = currentPlan;
             const { user: updated } = await api.completeTestInvoice(invoiceId);
             setUser(updated);
             refreshBilling();
             toast.success(`Upgraded to PostRelay ${getPlanLabel(updated.plan)}.`);
-            redirectAfterPlanChange("upgrade", previousPlan, updated.plan);
+            redirectAfterPlanChange();
         } catch (err) {
             const msg = err instanceof Error ? err.message : "Could not complete pending invoice.";
             setErrorMsg(msg);

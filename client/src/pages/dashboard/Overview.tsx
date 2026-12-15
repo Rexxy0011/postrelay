@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     ArrowRightIcon,
     ArrowUpRightIcon,
     CalendarClockIcon,
-    CheckCircle2Icon,
     CheckIcon,
     ClockIcon,
     LayersIcon,
     LightbulbIcon,
-    LockIcon,
     MinusIcon,
     PlusIcon,
     RefreshCwIcon,
@@ -18,7 +16,6 @@ import {
     SendIcon,
     SparklesIcon,
     UsersIcon,
-    XIcon,
 } from "lucide-react";
 import { SiFacebook, SiInstagram, SiX } from "@icons-pack/react-simple-icons";
 import {
@@ -30,7 +27,7 @@ import {
     type SocialAccount,
 } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
-import { getPlanLimits, isPaidPlan, type PlanTier } from "@/config/plans";
+import { getPlanLimits, isPaidPlan } from "@/config/plans";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 
 function MiniLinkedIn({ className = "size-3.5" }: { className?: string }) {
@@ -58,69 +55,9 @@ function timeAgo(iso: string): string {
     return `${Math.floor(hours / 24)}d ago`;
 }
 
-interface PlanChangeNotice {
-    type: "upgrade" | "downgrade";
-    fromPlan?: PlanTier;
-    toPlan: PlanTier;
-}
-
-function normalizePlanTier(raw: string | null | undefined): PlanTier | null {
-    if (raw === "starter") return "starter";
-    if (raw === "pro") return "pro";
-    if (raw === "agency" || raw === "studio") return "agency";
-    return null;
-}
-
-function readInitialPlanChange(
-    state: unknown,
-    searchParams: URLSearchParams
-): PlanChangeNotice | null {
-    const stateChange = (state as { planChange?: PlanChangeNotice; subscribedPlan?: string } | null);
-    if (stateChange?.planChange) return stateChange.planChange;
-    const legacyStatePlan = normalizePlanTier(stateChange?.subscribedPlan);
-    if (legacyStatePlan && legacyStatePlan !== "starter") {
-        return { type: "upgrade", toPlan: legacyStatePlan };
-    }
-
-    const changeType = searchParams.get("plan_changed");
-    const queryPlan = normalizePlanTier(searchParams.get("plan"));
-    if ((changeType === "upgrade" || changeType === "downgrade") && queryPlan) {
-        return { type: changeType, toPlan: queryPlan };
-    }
-
-    const legacySubscribed = normalizePlanTier(searchParams.get("subscribed"));
-    if (legacySubscribed && legacySubscribed !== "starter") {
-        return { type: "upgrade", toPlan: legacySubscribed };
-    }
-
-    try {
-        const stored = sessionStorage.getItem("postrelay_plan_change");
-        if (stored) {
-            const parsed = JSON.parse(stored) as Partial<PlanChangeNotice>;
-            const plan = normalizePlanTier(parsed.toPlan);
-            if ((parsed.type === "upgrade" || parsed.type === "downgrade") && plan) {
-                return { type: parsed.type, fromPlan: normalizePlanTier(parsed.fromPlan) || undefined, toPlan: plan };
-            }
-        }
-    } catch {
-        // ignore malformed storage
-    }
-
-    const legacyStored = normalizePlanTier(sessionStorage.getItem("postrelay_just_subscribed"));
-    if (legacyStored && legacyStored !== "starter") {
-        return { type: "upgrade", toPlan: legacyStored };
-    }
-    return null;
-}
-
 export default function Overview() {
     const { user, setUser } = useAuth();
-    const location = useLocation();
     const navigate = useNavigate();
-    const [searchParams, setSearchParams] = useSearchParams();
-    const [planBanner, setPlanBanner] = useState<PlanChangeNotice | null>(() =>
-        readInitialPlanChange(location.state, searchParams)
-    );
 
     const [data, setData] = useState<DashboardStatsResponse | null>(null);
     const [activities, setActivities] = useState<ActivityItem[]>([]);
@@ -151,18 +88,6 @@ export default function Overview() {
             setLoading(false);
         }
     };
-
-    useEffect(() => {
-        if (sessionStorage.getItem("postrelay_plan_change")) {
-            sessionStorage.removeItem("postrelay_plan_change");
-        }
-        if (sessionStorage.getItem("postrelay_just_subscribed")) {
-            sessionStorage.removeItem("postrelay_just_subscribed");
-        }
-        if (searchParams.has("subscribed") || searchParams.has("plan_changed") || searchParams.has("plan")) {
-            setSearchParams({}, { replace: true });
-        }
-    }, [searchParams, setSearchParams]);
 
     useEffect(() => {
         let active = true;
@@ -264,166 +189,6 @@ export default function Overview() {
 
     return (
         <div className="space-y-6 pb-4">
-            {/* Plan Upgrade / Downgrade Confirmation Banner */}
-            {planBanner && planBanner.type === "upgrade" && planBanner.toPlan !== "starter" && (
-                <div className="rounded-2xl bg-[#162633] text-white p-5 sm:p-6 shadow-[0_20px_50px_-24px_rgba(22,38,51,0.45)] ring-1 ring-[#8ce0ff]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="space-y-2.5 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#8ce0ff]/15 text-[#8ce0ff]">
-                                <SparklesIcon className="size-3" />
-                                PostRelay {planBanner.toPlan === "agency" ? "Studio" : "Pro"} Active
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-[11px] text-[#9bb3c5]">
-                                <CheckCircle2Icon className="size-3.5 text-emerald-400" />
-                                Plan upgrades are final and non-refundable
-                            </span>
-                        </div>
-                        <div className="text-base sm:text-lg font-semibold">
-                            Your {planBanner.toPlan === "agency" ? "Studio" : "Pro"} features are unlocked and ready to use.
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                            {(planBanner.toPlan === "agency"
-                                ? [
-                                      "Unlimited channels",
-                                      "2,000 AI credits/mo",
-                                      "Audience Pre-Flight",
-                                      "1-to-Many Platform Remix",
-                                      "Calendar Gap Autopilot",
-                                      "Evergreen Relay",
-                                      "5 team seats",
-                                      "Priority publishing queue",
-                                  ]
-                                : [
-                                      "Unlimited channels",
-                                      "200 AI credits/mo",
-                                      "Audience Pre-Flight",
-                                      "1-to-Many Platform Remix",
-                                      "Calendar Gap Autopilot",
-                                      "Evergreen Relay",
-                                  ]
-                            ).map((perk) => (
-                                <span
-                                    key={perk}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/8 border border-white/10 text-[11px] font-medium text-[#d8e8f3]"
-                                >
-                                    <CheckIcon className="size-3 text-[#8ce0ff]" />
-                                    {perk}
-                                </span>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                        <Link
-                            to="/dashboard/create"
-                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#8ce0ff] hover:bg-[#64d2ff] text-[#162633] text-xs font-semibold transition-colors"
-                        >
-                            <span>Open Compose</span>
-                            <ArrowRightIcon className="size-3.5" />
-                        </Link>
-                        <button
-                            type="button"
-                            onClick={() => setPlanBanner(null)}
-                            className="p-2 rounded-full text-[#9bb3c5] hover:text-white hover:bg-white/10 transition-colors"
-                            aria-label="Dismiss plan notice"
-                        >
-                            <XIcon className="size-4" />
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {planBanner && planBanner.type === "downgrade" && (
-                <div className="rounded-2xl bg-[#fbfdfe] border border-[#cde0ee] p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="space-y-3 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#162633] text-white">
-                                {planBanner.toPlan === "starter" ? "Starter Free Tier Active" : "Pro Plan Active"}
-                            </span>
-                            <span className="text-[11px] text-[#5e7180]">
-                                No refunds apply for the previous billing period
-                            </span>
-                        </div>
-                        <div className="text-base sm:text-lg font-semibold text-[#162633]">
-                            {planBanner.toPlan === "starter"
-                                ? "Switched to Starter (Free). Paid features have been deactivated."
-                                : "Downgraded to Pro. Studio-only features have been deactivated."}
-                        </div>
-                        <div className="space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[11px] font-semibold text-[#5e7180] mr-1">Turned off:</span>
-                                {(planBanner.toPlan === "starter"
-                                    ? [
-                                          "Audience Pre-Flight",
-                                          "1-to-Many Platform Remix",
-                                          "Calendar Gap Autopilot",
-                                          "Evergreen Relay",
-                                          "Unlimited channels & rules",
-                                      ]
-                                    : [
-                                          "5 team seats",
-                                          "Client Brand Voice DNA",
-                                          "Priority publishing queue",
-                                          "2,000 AI credits/mo",
-                                      ]
-                                ).map((removed) => (
-                                    <span
-                                        key={removed}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#f3f7fa] border border-[#dce6ee] text-[11px] font-medium text-[#5e7180]"
-                                    >
-                                        <LockIcon className="size-3 text-[#7c92a2]" />
-                                        {removed}
-                                    </span>
-                                ))}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[11px] font-semibold text-[#162633] mr-1">Active limits:</span>
-                                {(planBanner.toPlan === "starter"
-                                    ? [
-                                          "3 social channels",
-                                          "15 scheduled posts/mo",
-                                          "25 AI credits/mo",
-                                          "1 Auto-Engage rule",
-                                      ]
-                                    : [
-                                          "Unlimited channels",
-                                          "200 AI credits/mo",
-                                          "Audience Pre-Flight",
-                                          "1-to-Many Remix & Gap Autopilot",
-                                      ]
-                                ).map((activeItem) => (
-                                    <span
-                                        key={activeItem}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#edf6fb] border border-[#cde6f5] text-[11px] font-medium text-[#0f6896]"
-                                    >
-                                        <CheckIcon className="size-3" />
-                                        {activeItem}
-                                    </span>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                        <Link
-                            to="/dashboard/settings#billing"
-                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-semibold transition-colors"
-                        >
-                            <span>Upgrade</span>
-                            <ArrowUpRightIcon className="size-3.5 text-[#8ce0ff]" />
-                        </Link>
-                        <button
-                            type="button"
-                            onClick={() => setPlanBanner(null)}
-                            className="p-2 rounded-full text-[#5e7180] hover:text-[#162633] hover:bg-[#f3f7fa] transition-colors"
-                            aria-label="Dismiss plan notice"
-                        >
-                            <XIcon className="size-4" />
-                        </button>
-                    </div>
-                </div>
-            )}
-
             {/* Editorial Workspace Header */}
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div>
