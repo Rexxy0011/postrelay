@@ -29,6 +29,7 @@ const hashtagsSchema = z.object({
 
 const replyPreviewSchema = z.object({
     ruleId: z.string().optional(),
+    postId: z.string().nullable().optional(),
     commentText: z.string().trim().min(2, "Enter a sample comment to test"),
     platform: z.string().default("instagram"),
     tone: z.string().default("Friendly"),
@@ -151,11 +152,29 @@ router.post("/reply-preview", async (req: AuthedRequest, res) => {
         return;
     }
 
+    let targetPostId = parsed.data.postId ?? null;
+    if (!targetPostId && parsed.data.ruleId) {
+        const ruleRow = db
+            .prepare("SELECT post_id FROM ai_rules WHERE id = ? AND user_id = ?")
+            .get(parsed.data.ruleId, req.user!.id) as { post_id: string | null } | undefined;
+        targetPostId = ruleRow?.post_id ?? null;
+    }
+
+    let postContent: string | null = null;
+    if (targetPostId) {
+        const postRow = db
+            .prepare("SELECT content FROM posts WHERE id = ? AND user_id = ?")
+            .get(targetPostId, req.user!.id) as { content: string } | undefined;
+        postContent = postRow?.content ?? null;
+    }
+
     const result = await generateAutoReply({
         commentText: parsed.data.commentText,
         platform: parsed.data.platform,
         tone: parsed.data.tone,
         instructions: parsed.data.instructions,
+        postContent,
+        brandVoice: req.user!.brand_voice,
     });
 
     if (parsed.data.ruleId) {
@@ -167,10 +186,11 @@ router.post("/reply-preview", async (req: AuthedRequest, res) => {
             userId: req.user!.id,
             actionType: "AI_RULE_TRIGGERED",
             description: `Tested AI auto-reply on ${parsed.data.platform}`,
+            relatedPostId: targetPostId,
         });
     }
 
-    res.json(result);
+    res.json({ ...result, linkedPostUsed: Boolean(postContent) });
 });
 
 router.delete("/generations/:id", (req: AuthedRequest, res) => {

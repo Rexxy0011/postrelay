@@ -11,6 +11,7 @@ const createRuleSchema = z.object({
     name: z.string().trim().min(2, "Rule name is required").max(80),
     platform: z.enum(["twitter", "linkedin", "facebook", "instagram"]),
     triggerType: z.enum(["comment", "mention", "dm"]).default("comment"),
+    postId: z.string().trim().min(1).nullable().optional(),
     keywords: z.string().trim().max(240).default(""),
     replyTone: z.string().trim().default("Friendly"),
     instructions: z.string().trim().max(500).default(""),
@@ -18,31 +19,62 @@ const createRuleSchema = z.object({
 
 const updateRuleSchema = z.object({
     name: z.string().trim().min(2).max(80).optional(),
+    postId: z.string().trim().min(1).nullable().optional(),
     keywords: z.string().trim().max(240).optional(),
     replyTone: z.string().trim().optional(),
     instructions: z.string().trim().max(500).optional(),
     isActive: z.boolean().optional(),
 });
 
-interface RawRule {
+interface RawRuleWithPost {
     id: string;
     name: string;
     platform: string;
     trigger_type: string;
+    post_id: string | null;
     keywords: string;
     reply_tone: string;
     instructions: string;
     is_active: number;
     triggered_count: number;
     created_at: string;
+    post_content: string | null;
+    post_media_url: string | null;
+    post_status: string | null;
+    post_published_at: string | null;
+    post_scheduled_for: string | null;
 }
 
-function serializeRule(r: RawRule) {
+const RULE_SELECT_SQL = `
+    SELECT
+        r.*,
+        p.content AS post_content,
+        p.media_url AS post_media_url,
+        p.status AS post_status,
+        p.published_at AS post_published_at,
+        p.scheduled_for AS post_scheduled_for
+    FROM ai_rules r
+    LEFT JOIN posts p ON p.id = r.post_id AND p.user_id = r.user_id
+`;
+
+function serializeRule(r: RawRuleWithPost) {
     return {
         id: r.id,
         name: r.name,
         platform: r.platform,
         triggerType: r.trigger_type,
+        postId: r.post_id ?? null,
+        targetPost:
+            r.post_id && r.post_content
+                ? {
+                      id: r.post_id,
+                      content: r.post_content,
+                      mediaUrl: r.post_media_url ?? null,
+                      status: r.post_status ?? "draft",
+                      publishedAt: r.post_published_at ?? null,
+                      scheduledFor: r.post_scheduled_for ?? null,
+                  }
+                : null,
         keywords: r.keywords,
         replyTone: r.reply_tone,
         instructions: r.instructions,
@@ -52,10 +84,16 @@ function serializeRule(r: RawRule) {
     };
 }
 
+function getRuleById(ruleId: string, userId: string): RawRuleWithPost | undefined {
+    return db
+        .prepare(`${RULE_SELECT_SQL} WHERE r.id = ? AND r.user_id = ?`)
+        .get(ruleId, userId) as RawRuleWithPost | undefined;
+}
+
 router.get("/", (req: AuthedRequest, res) => {
     const rows = db
-        .prepare("SELECT * FROM ai_rules WHERE user_id = ? ORDER BY created_at DESC")
-        .all(req.user!.id) as RawRule[];
+        .prepare(`${RULE_SELECT_SQL} WHERE r.user_id = ? ORDER BY r.created_at DESC`)
+        .all(req.user!.id) as RawRuleWithPost[];
     res.json({ rules: rows.map(serializeRule) });
 });
 
@@ -79,20 +117,35 @@ router.post("/", (req: AuthedRequest, res) => {
         }
     }
 
+    const { name, platform, triggerType, postId: rawPostId, keywords, replyTone, instructions } = parsed.data;
+    let resolvedPostId: string | null = null;
+    if (rawPostId) {
+        const ownedPost = db
+            .prepare("SELECT id FROM posts WHERE id = ? AND user_id = ?")
+            .get(rawPostId, req.user!.id) as { id: string } | undefined;
+        if (!ownedPost) {
+            res.status(400).json({ error: "Selected post was not found in your workspace." });
+            return;
+        }
+        resolvedPostId = ownedPost.id;
+    }
+
     const id = newId();
-    const { name, platform, triggerType, keywords, replyTone, instructions } = parsed.data;
     db.prepare(`
-        INSERT INTO ai_rules (id, user_id, name, platform, trigger_type, keywords, reply_tone, instructions, is_active, triggered_count, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)
-    `).run(id, req.user!.id, name, platform, triggerType, keywords, replyTone, instructions, nowIso());
+        INSERT INTO ai_rules (id, user_id, name, platform, trigger_type, post_id, keywords, reply_tone, instructions, is_active, triggered_count, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)
+    `).run(id, req.user!.id, name, platform, triggerType, resolvedPostId, keywords, replyTone, instructions, nowIso());
 
     logActivity({
         userId: req.user!.id,
         actionType: "AI_RULE_CREATED",
-        description: `Created AI auto-engage rule '${name}' for ${platform}`,
+        description: resolvedPostId
+            ? `Created post-specific AI auto-engage rule '${name}' for ${platform}`
+            : `Created AI auto-engage rule '${name}' for ${platform}`,
+        relatedPostId: resolvedPostId,
     });
 
-    const created = db.prepare("SELECT * FROM ai_rules WHERE id = ?").get(id) as RawRule;
+    const created = getRuleById(id, req.user!.id)!;
     res.status(201).json({ rule: serializeRule(created) });
 });
 
@@ -103,21 +156,35 @@ router.patch("/:id", (req: AuthedRequest, res) => {
         return;
     }
 
-    const existing = db
-        .prepare("SELECT * FROM ai_rules WHERE id = ? AND user_id = ?")
-        .get(req.params.id, req.user!.id) as RawRule | undefined;
-
+    const existing = getRuleById(String(req.params.id), req.user!.id);
     if (!existing) {
         res.status(404).json({ error: "Rule not found" });
         return;
     }
 
+    let nextPostId = existing.post_id;
+    if (parsed.data.postId !== undefined) {
+        if (parsed.data.postId === null) {
+            nextPostId = null;
+        } else {
+            const ownedPost = db
+                .prepare("SELECT id FROM posts WHERE id = ? AND user_id = ?")
+                .get(parsed.data.postId, req.user!.id) as { id: string } | undefined;
+            if (!ownedPost) {
+                res.status(400).json({ error: "Selected post was not found in your workspace." });
+                return;
+            }
+            nextPostId = ownedPost.id;
+        }
+    }
+
     db.prepare(`
         UPDATE ai_rules
-        SET name = ?, keywords = ?, reply_tone = ?, instructions = ?, is_active = ?
+        SET name = ?, post_id = ?, keywords = ?, reply_tone = ?, instructions = ?, is_active = ?
         WHERE id = ? AND user_id = ?
     `).run(
         parsed.data.name ?? existing.name,
+        nextPostId,
         parsed.data.keywords ?? existing.keywords,
         parsed.data.replyTone ?? existing.reply_tone,
         parsed.data.instructions ?? existing.instructions,
@@ -126,7 +193,7 @@ router.patch("/:id", (req: AuthedRequest, res) => {
         req.user!.id
     );
 
-    const updated = db.prepare("SELECT * FROM ai_rules WHERE id = ?").get(existing.id) as RawRule;
+    const updated = getRuleById(existing.id, req.user!.id)!;
     res.json({ rule: serializeRule(updated) });
 });
 

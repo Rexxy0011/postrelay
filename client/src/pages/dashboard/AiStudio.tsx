@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
@@ -15,9 +15,13 @@ import {
     SmileIcon,
     BriefcaseIcon,
     FlameIcon,
+    GlobeIcon,
+    Link2Icon,
+    FileTextIcon,
+    XIcon,
 } from "lucide-react";
 import { SiFacebook, SiInstagram, SiX } from "@icons-pack/react-simple-icons";
-import { api, type AiGeneration, type AiRule, type PlatformId } from "@/services/api";
+import { api, type AiGeneration, type AiRule, type PlatformId, type PostItem } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
 import { getPlanLimits } from "@/config/plans";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
@@ -70,22 +74,46 @@ const TONE_OPTIONS: SelectOption[] = [
     { value: "Witty", label: "Witty", description: "Playful & memorable", icon: <FlameIcon className="size-3.5" /> },
 ];
 
+function validPlatformParam(raw: string | null): PlatformId {
+    if (raw === "instagram" || raw === "twitter" || raw === "linkedin" || raw === "facebook") {
+        return raw;
+    }
+    return "instagram";
+}
+
+function summarizeCaption(text: string, maxLen = 54): string {
+    const singleLine = text.replace(/\s+/g, " ").trim();
+    return singleLine.length > maxLen ? `${singleLine.slice(0, maxLen).trim()}...` : singleLine;
+}
+
+function statusOrder(status: PostItem["status"]): number {
+    if (status === "published") return 0;
+    if (status === "scheduled") return 1;
+    if (status === "draft") return 2;
+    return 3;
+}
+
 export default function AiStudio() {
     const { user } = useAuth();
     const planLimits = getPlanLimits(user?.plan);
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
+    const initialPostId = searchParams.get("postId") || "";
+    const initialPlatform = validPlatformParam(searchParams.get("platform"));
+
     const [tab, setTab] = useState<"rules" | "history">(() =>
         searchParams.get("tab") === "history" ? "history" : "rules"
     );
     const [rules, setRules] = useState<AiRule[]>([]);
+    const [posts, setPosts] = useState<PostItem[]>([]);
     const [generations, setGenerations] = useState<AiGeneration[]>([]);
     const [loading, setLoading] = useState(true);
     const [ruleError, setRuleError] = useState<string | null>(null);
 
     const [name, setName] = useState("");
-    const [platform, setPlatform] = useState<PlatformId>("instagram");
+    const [platform, setPlatform] = useState<PlatformId>(initialPlatform);
     const [triggerType, setTriggerType] = useState<"comment" | "mention" | "dm">("comment");
+    const [selectedPostId, setSelectedPostId] = useState<string>(initialPostId);
     const [keywords, setKeywords] = useState("");
     const [replyTone, setReplyTone] = useState("Friendly");
     const [instructions, setInstructions] = useState("");
@@ -93,16 +121,32 @@ export default function AiStudio() {
 
     const [testingRule, setTestingRule] = useState<AiRule | null>(null);
     const [sampleComment, setSampleComment] = useState("Love this! How much does it cost to get started?");
-    const [replyResult, setReplyResult] = useState<{ reply: string; providerMode: string } | null>(null);
+    const [replyResult, setReplyResult] = useState<{
+        reply: string;
+        providerMode: string;
+        linkedPostUsed?: boolean;
+    } | null>(null);
     const [testing, setTesting] = useState(false);
 
     useEffect(() => {
         let active = true;
-        Promise.all([api.getRules(), api.getGenerations()])
-            .then(([rRes, gRes]) => {
+        Promise.all([api.getRules(), api.getGenerations(), api.getPosts()])
+            .then(([rRes, gRes, pRes]) => {
                 if (!active) return;
                 setRules(rRes.rules);
                 setGenerations(gRes.generations);
+                setPosts(pRes.posts);
+                if (initialPostId) {
+                    const matched = pRes.posts.find((p) => p.id === initialPostId);
+                    if (matched) {
+                        setSelectedPostId(matched.id);
+                        if (matched.platforms.length > 0 && !matched.platforms.includes(initialPlatform)) {
+                            setPlatform(matched.platforms[0]);
+                        }
+                    } else {
+                        setSelectedPostId("");
+                    }
+                }
             })
             .finally(() => {
                 if (active) setLoading(false);
@@ -110,7 +154,51 @@ export default function AiStudio() {
         return () => {
             active = false;
         };
-    }, []);
+    }, [initialPostId, initialPlatform]);
+
+    const platformPosts = useMemo(() => {
+        return posts
+            .filter((p) => p.platforms.includes(platform) && p.status !== "failed")
+            .sort((a, b) => statusOrder(a.status) - statusOrder(b.status));
+    }, [posts, platform]);
+
+    const selectedPost = useMemo(
+        () => platformPosts.find((p) => p.id === selectedPostId) || null,
+        [platformPosts, selectedPostId]
+    );
+
+    const postOptions: SelectOption<string>[] = useMemo(() => {
+        const base: SelectOption<string>[] = [
+            {
+                value: "",
+                label: "All posts on this channel",
+                description: `Applies to any ${platform} post`,
+                icon: <GlobeIcon className="size-3.5" />,
+            },
+        ];
+        for (const p of platformPosts) {
+            const dateRef = p.publishedAt || p.scheduledFor || p.createdAt;
+            const dateLabel = new Date(dateRef).toLocaleDateString([], { month: "short", day: "numeric" });
+            const statusLabel = p.status.charAt(0).toUpperCase() + p.status.slice(1);
+            base.push({
+                value: p.id,
+                label: summarizeCaption(p.content, 44),
+                description: `${statusLabel} · ${dateLabel}`,
+                icon: <FileTextIcon className="size-3.5" />,
+            });
+        }
+        return base;
+    }, [platformPosts, platform]);
+
+    const handlePlatformChange = (nextPlatform: PlatformId) => {
+        setPlatform(nextPlatform);
+        if (selectedPostId) {
+            const stillMatches = posts.some((p) => p.id === selectedPostId && p.platforms.includes(nextPlatform));
+            if (!stillMatches) {
+                setSelectedPostId("");
+            }
+        }
+    };
 
     const ruleLimitReached =
         planLimits.maxAutoEngageRules !== null && rules.length >= planLimits.maxAutoEngageRules;
@@ -125,15 +213,21 @@ export default function AiStudio() {
                 name,
                 platform,
                 triggerType,
+                postId: selectedPostId || null,
                 keywords,
                 replyTone,
                 instructions,
             });
             setRules((prev) => [rule, ...prev]);
             setName("");
+            setSelectedPostId("");
             setKeywords("");
             setInstructions("");
-            toast.success(`Auto-Engage rule "${rule.name}" created.`);
+            toast.success(
+                rule.targetPost
+                    ? `Rule "${rule.name}" linked to post.`
+                    : `Auto-Engage rule "${rule.name}" created.`
+            );
         } catch (err) {
             const msg = err instanceof Error ? err.message : "Could not create Auto-Engage rule";
             setRuleError(msg);
@@ -149,9 +243,21 @@ export default function AiStudio() {
         toast.success(`Rule "${rule.name}" ${updated.isActive ? "enabled" : "paused"}.`);
     };
 
+    const handleUnlinkPost = async (rule: AiRule) => {
+        const { rule: updated } = await api.updateRule(rule.id, { postId: null });
+        setRules((prev) => prev.map((r) => (r.id === rule.id ? updated : r)));
+        if (testingRule?.id === rule.id) {
+            setTestingRule(updated);
+        }
+        toast("Rule now applies to all posts on this channel.");
+    };
+
     const handleDeleteRule = async (id: string) => {
         await api.deleteRule(id);
         setRules((prev) => prev.filter((r) => r.id !== id));
+        if (testingRule?.id === id) {
+            setTestingRule(null);
+        }
         toast("Auto-Engage rule deleted.");
     };
 
@@ -168,6 +274,7 @@ export default function AiStudio() {
         try {
             const res = await api.previewReply({
                 ruleId: testingRule.id,
+                postId: testingRule.postId,
                 commentText: sampleComment,
                 platform: testingRule.platform,
                 tone: testingRule.replyTone,
@@ -177,6 +284,8 @@ export default function AiStudio() {
             setRules((prev) =>
                 prev.map((r) => (r.id === testingRule.id ? { ...r, triggeredCount: r.triggeredCount + 1 } : r))
             );
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not generate reply preview");
         } finally {
             setTesting(false);
         }
@@ -188,7 +297,7 @@ export default function AiStudio() {
                 <div>
                     <h1 className="buffer-heading text-3xl font-semibold">AI Studio & Auto-Engage</h1>
                     <p className="text-sm text-[#5e7180] mt-1">
-                        Configure automated AI reply rules and reuse your generated captions & visuals.
+                        Link AI reply rules to specific posts or entire channels, and reuse your generated drafts.
                     </p>
                 </div>
 
@@ -228,7 +337,7 @@ export default function AiStudio() {
                                 required
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
-                                placeholder="e.g. Product Launch Q&A"
+                                placeholder="e.g. ML 350 Price & Inspection Replies"
                                 className="w-full rounded-xl border border-[#d6e2ec] bg-white px-3.5 py-2.5 text-sm text-[#162633] outline-[#0f6896]"
                             />
                         </div>
@@ -238,7 +347,7 @@ export default function AiStudio() {
                                 <label className="block text-xs font-medium text-[#3d4e5c] mb-1">Platform</label>
                                 <CustomSelect
                                     value={platform}
-                                    onChange={setPlatform}
+                                    onChange={handlePlatformChange}
                                     options={PLATFORM_OPTIONS}
                                     ariaLabel="Select platform"
                                 />
@@ -254,6 +363,49 @@ export default function AiStudio() {
                             </div>
                         </div>
 
+                        {/* Link to a specific post or all posts on this channel */}
+                        <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                                <label className="block text-xs font-medium text-[#3d4e5c]">Target Post</label>
+                                <span className="text-[11px] text-[#6c8090]">
+                                    {platformPosts.length} {platform} {platformPosts.length === 1 ? "post" : "posts"} available
+                                </span>
+                            </div>
+                            <CustomSelect
+                                value={selectedPostId}
+                                onChange={setSelectedPostId}
+                                options={postOptions}
+                                ariaLabel="Select target post"
+                            />
+                            {selectedPost && (
+                                <div className="rounded-xl border border-[#dce6ee] bg-white p-2.5 flex items-center gap-2.5">
+                                    {selectedPost.mediaUrl && (
+                                        <img
+                                            src={selectedPost.mediaUrl}
+                                            alt=""
+                                            className="size-10 rounded-lg object-cover border border-[#e3edf4] shrink-0"
+                                        />
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#0f6896]">
+                                            Linked {selectedPost.status} post
+                                        </div>
+                                        <p className="text-xs text-[#243746] line-clamp-1">
+                                            {selectedPost.content}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedPostId("")}
+                                        aria-label="Clear selected post"
+                                        className="p-1 rounded-md text-[#6c8090] hover:text-[#162633] hover:bg-[#f3f7fa]"
+                                    >
+                                        <XIcon className="size-3.5" />
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label className="block text-xs font-medium text-[#3d4e5c] mb-1">Keywords</label>
@@ -261,7 +413,7 @@ export default function AiStudio() {
                                     type="text"
                                     value={keywords}
                                     onChange={(e) => setKeywords(e.target.value)}
-                                    placeholder="pricing, demo, link"
+                                    placeholder="price, slide 1, details, dm"
                                     className="w-full rounded-xl border border-[#d6e2ec] bg-white px-3.5 py-2.5 text-sm text-[#162633] outline-[#0f6896]"
                                 />
                             </div>
@@ -282,7 +434,7 @@ export default function AiStudio() {
                                 rows={3}
                                 value={instructions}
                                 onChange={(e) => setInstructions(e.target.value)}
-                                placeholder="Guide how PostRelay should answer matching comments..."
+                                placeholder="Guide how PostRelay should answer comments (the linked post caption is included automatically)..."
                                 className="w-full rounded-xl border border-[#d6e2ec] bg-white p-3 text-sm text-[#162633] outline-[#0f6896]"
                             />
                         </div>
@@ -327,7 +479,7 @@ export default function AiStudio() {
                             <div className="h-40 bg-[#fbfdfe] rounded-2xl border border-[#d9e4ec]/80 animate-pulse" />
                         ) : rules.length === 0 ? (
                             <div className="bg-[#fbfdfe] rounded-2xl border border-[#d9e4ec]/80 p-10 text-center text-sm text-[#5e7180]">
-                                No AI rules yet. Create one on the left to start automating replies.
+                                No AI rules yet. Pick a post on the left and create your first Auto-Engage rule.
                             </div>
                         ) : (
                             rules.map((rule) => (
@@ -343,6 +495,11 @@ export default function AiStudio() {
                                                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#e9f0f5] text-[#3d4e5c] capitalize">
                                                     {rule.triggerType}
                                                 </span>
+                                                {!rule.targetPost && (
+                                                    <span className="text-[11px] text-[#6c8090]">
+                                                        All {rule.platform} posts
+                                                    </span>
+                                                )}
                                             </div>
                                             {rule.keywords && (
                                                 <p className="text-xs text-[#5e7180] mt-1">Keywords: {rule.keywords}</p>
@@ -352,7 +509,7 @@ export default function AiStudio() {
                                         <button
                                             type="button"
                                             onClick={() => void handleToggleRule(rule)}
-                                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                                            className={`px-3 py-1 rounded-full text-xs font-medium transition-colors shrink-0 ${
                                                 rule.isActive
                                                     ? "bg-[#d4f7ea] text-[#116b52] border border-[#a8e9d2]"
                                                     : "bg-[#e9f0f5] text-[#5e7180] border border-[#d9e4ec]"
@@ -361,6 +518,38 @@ export default function AiStudio() {
                                             {rule.isActive ? "Active" : "Paused"}
                                         </button>
                                     </div>
+
+                                    {rule.targetPost && (
+                                        <div className="rounded-xl border border-[#e3edf4] bg-white p-2.5 flex items-center gap-3">
+                                            {rule.targetPost.mediaUrl ? (
+                                                <img
+                                                    src={rule.targetPost.mediaUrl}
+                                                    alt=""
+                                                    className="size-10 rounded-lg object-cover border border-[#dce6ee] shrink-0"
+                                                />
+                                            ) : (
+                                                <div className="size-10 rounded-lg bg-[#f3f7fa] border border-[#dce6ee] flex items-center justify-center text-[#5e7180] shrink-0">
+                                                    <FileTextIcon className="size-4" />
+                                                </div>
+                                            )}
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#0f6896]">
+                                                    <Link2Icon className="size-3" />
+                                                    <span>Linked {rule.targetPost.status} post</span>
+                                                </div>
+                                                <p className="text-xs text-[#243746] line-clamp-1 mt-0.5">
+                                                    {rule.targetPost.content}
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => void handleUnlinkPost(rule)}
+                                                className="text-[11px] font-medium text-[#6c8090] hover:text-[#162633] px-2 py-1 rounded-md hover:bg-[#f3f7fa] shrink-0"
+                                            >
+                                                Unlink
+                                            </button>
+                                        </div>
+                                    )}
 
                                     {rule.instructions && (
                                         <p className="text-xs text-[#3d4e5c] bg-[#f3f7fa] rounded-xl p-3">{rule.instructions}</p>
@@ -397,15 +586,22 @@ export default function AiStudio() {
 
                         {testingRule && (
                             <div className="bg-linear-to-br from-[#edfaff] to-[#fbfdfe] rounded-2xl border border-[#8ce0ff] p-5 space-y-3">
-                                <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-2 text-sm font-semibold text-[#162633]">
-                                        <MessageSquareIcon className="size-4 text-[#0f6896]" />
-                                        <span>Preview Reply for "{testingRule.name}"</span>
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-2 text-sm font-semibold text-[#162633]">
+                                            <MessageSquareIcon className="size-4 text-[#0f6896] shrink-0" />
+                                            <span className="truncate">Preview Reply for "{testingRule.name}"</span>
+                                        </div>
+                                        {testingRule.targetPost && (
+                                            <p className="text-[11px] text-[#0f6896] mt-0.5 truncate">
+                                                Reading linked post: "{summarizeCaption(testingRule.targetPost.content, 64)}"
+                                            </p>
+                                        )}
                                     </div>
                                     <button
                                         type="button"
                                         onClick={() => setTestingRule(null)}
-                                        className="text-xs text-[#5e7180] hover:text-[#162633]"
+                                        className="text-xs text-[#5e7180] hover:text-[#162633] shrink-0"
                                     >
                                         Close
                                     </button>
@@ -431,10 +627,15 @@ export default function AiStudio() {
 
                                 {replyResult && (
                                     <div className="bg-white rounded-xl border border-[#d9e4ec] p-3.5 space-y-1">
-                                        <div className="text-[11px] uppercase tracking-wider font-semibold text-[#0f6896]">
-                                            AI Reply ({replyResult.providerMode})
+                                        <div className="flex items-center justify-between text-[11px] uppercase tracking-wider font-semibold text-[#0f6896]">
+                                            <span>AI Reply</span>
+                                            {replyResult.linkedPostUsed && (
+                                                <span className="text-[10px] font-medium normal-case text-[#5e7180]">
+                                                    Grounded in linked post
+                                                </span>
+                                            )}
                                         </div>
-                                        <p className="text-sm text-[#3d4e5c]">{replyResult.reply}</p>
+                                        <p className="text-sm text-[#162633] leading-relaxed">{replyResult.reply}</p>
                                     </div>
                                 )}
                             </div>
@@ -445,7 +646,7 @@ export default function AiStudio() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {generations.length === 0 ? (
                         <div className="md:col-span-2 bg-[#fbfdfe] rounded-2xl border border-[#d9e4ec]/80 p-12 text-center text-sm text-[#5e7180]">
-                            No AI generations yet. Visit Create Post to generate captions and images!
+                            No AI generations yet. Visit Compose to generate captions and visuals.
                         </div>
                     ) : (
                         generations.map((g) => (

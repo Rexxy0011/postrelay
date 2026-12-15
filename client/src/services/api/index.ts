@@ -241,12 +241,13 @@ export const api = {
         }),
     previewReply: (body: {
         ruleId?: string;
+        postId?: string | null;
         commentText: string;
         platform: string;
         tone: string;
         instructions: string;
     }) =>
-        request<{ reply: string; providerMode: "gemini" | "fallback" }>("/api/ai/reply-preview", {
+        request<{ reply: string; providerMode: "gemini" | "fallback"; linkedPostUsed?: boolean }>("/api/ai/reply-preview", {
             method: "POST",
             body: JSON.stringify(body),
         }),
@@ -259,6 +260,7 @@ export const api = {
         name: string;
         platform: PlatformId;
         triggerType: "comment" | "mention" | "dm";
+        postId?: string | null;
         keywords: string;
         replyTone: string;
         instructions: string;
@@ -269,7 +271,14 @@ export const api = {
         }),
     updateRule: (
         id: string,
-        body: { name?: string; keywords?: string; replyTone?: string; instructions?: string; isActive?: boolean }
+        body: {
+            name?: string;
+            postId?: string | null;
+            keywords?: string;
+            replyTone?: string;
+            instructions?: string;
+            isActive?: boolean;
+        }
     ) =>
         request<{ rule: AiRule }>(`/api/rules/${id}`, {
             method: "PATCH",

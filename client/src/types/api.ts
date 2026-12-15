@@ -219,11 +219,22 @@ export interface AiGeneration {
     createdAt: string;
 }
 
+export interface AiRuleTargetPost {
+    id: string;
+    content: string;
+    mediaUrl: string | null;
+    status: "draft" | "scheduled" | "published" | "failed";
+    publishedAt: string | null;
+    scheduledFor: string | null;
+}
+
 export interface AiRule {
     id: string;
     name: string;
     platform: PlatformId;
     triggerType: "comment" | "mention" | "dm";
+    postId: string | null;
+    targetPost: AiRuleTargetPost | null;
     keywords: string;
     replyTone: string;
     instructions: string;

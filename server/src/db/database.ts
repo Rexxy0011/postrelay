@@ -202,6 +202,7 @@ export function initDatabase() {
     ensureColumn("posts", "max_retries", "INTEGER NOT NULL DEFAULT 3");
     ensureColumn("posts", "next_retry_at", "TEXT");
     ensureColumn("social_accounts", "access_token", "TEXT");
+    ensureColumn("ai_rules", "post_id", "TEXT");
 
     // Clean any legacy em-dashes in older local SQLite brand_voice rows
     db.prepare("UPDATE users SET brand_voice = REPLACE(brand_voice, ?, ?) WHERE brand_voice LIKE ?").run(

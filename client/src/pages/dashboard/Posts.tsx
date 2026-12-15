@@ -19,6 +19,7 @@ import {
     Repeat2Icon,
     SparklesIcon,
     XIcon,
+    ZapIcon,
 } from "lucide-react";
 import { api, type CalendarGap, type PostItem } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
@@ -533,6 +534,15 @@ export default function Posts() {
                                                             Evergreen Relay (Pro)
                                                         </Link>
                                                     )
+                                                )}
+                                                {post.status !== "failed" && (
+                                                    <Link
+                                                        to={`/dashboard/ai-studio?postId=${post.id}&platform=${post.platforms[0] || "instagram"}`}
+                                                        className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#f3f7fa] hover:bg-[#edf6fb] text-[#3d4e5c] hover:text-[#0f6896] border border-[#dce6ee] transition-colors"
+                                                    >
+                                                        <ZapIcon className="size-3" />
+                                                        Auto-Engage
+                                                    </Link>
                                                 )}
                                                 <button
                                                     type="button"

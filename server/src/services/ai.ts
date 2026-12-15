@@ -368,13 +368,19 @@ export async function generateAutoReply(params: {
     platform: string;
     tone: string;
     instructions: string;
+    postContent?: string | null;
+    brandVoice?: string;
 }): Promise<{ reply: string; providerMode: AiMode }> {
     const client = getClient();
     if (client) {
+        const postContext = params.postContent?.trim()
+            ? `\n\nOriginal post being commented on:\n"""${params.postContent.trim()}"""\nUse the real facts, prices, slides, or details from this post to answer accurately.`
+            : "";
+        const voiceContext = params.brandVoice?.trim() ? ` Brand Voice DNA: ${params.brandVoice.trim()}.` : "";
         const result = await runGeminiText(client, {
             thinkingLevel: "low",
-            systemInstruction: `You write concise, natural, human social media comment replies on ${params.platform}. Tone: ${params.tone}. Directly answer the person's specific question or comment in 1-2 short sentences with zero corporate fluff or canned phrases. Never use em-dashes or en-dashes. Additional instructions: ${params.instructions || "Be helpful and invite further conversation."}. Return only the reply text.`,
-            input: `Incoming comment: "${params.commentText}"`,
+            systemInstruction: `You write concise, natural, human social media comment replies on ${params.platform}. Tone: ${params.tone}.${voiceContext} Directly answer the person's specific question or comment in 1-2 short sentences with zero corporate fluff or canned phrases. Never use em-dashes or en-dashes. Additional instructions: ${params.instructions || "Be helpful and invite further conversation."}. Return only the reply text.`,
+            input: `Incoming comment: "${params.commentText}"${postContext}`,
         });
         const text = result?.text;
         if (!text) {
