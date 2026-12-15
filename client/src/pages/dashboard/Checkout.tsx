@@ -130,7 +130,6 @@ export default function Checkout() {
     const [copiedAddr, setCopiedAddr] = useState(false);
 
     const [submitting, setSubmitting] = useState(false);
-    const [confirmedPlan, setConfirmedPlan] = useState<PaidPlan | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const activeCryptoReqRef = useRef<string | null>(null);
@@ -210,10 +209,7 @@ export default function Checkout() {
         toast.success(
             `Upgraded to PostRelay ${updatedPlan === "agency" ? "Studio" : "Pro"}. Your new features are active.`
         );
-        setConfirmedPlan(updatedPlan === "agency" ? "agency" : "pro");
-        setTimeout(() => {
-            navigate("/dashboard", { replace: true });
-        }, 650);
+        navigate("/dashboard", { replace: true });
     };
 
     const handleStripePay = async (e: React.FormEvent) => {
@@ -351,20 +347,7 @@ export default function Checkout() {
             </header>
 
             <main className="flex-1 w-full max-w-5xl mx-auto px-5 sm:px-8 py-8 sm:py-12">
-                {confirmedPlan ? (
-                    <div className="max-w-lg mx-auto rounded-3xl bg-[#162633] text-white p-8 sm:p-10 text-center space-y-4 shadow-[0_24px_60px_-24px_rgba(22,38,51,0.5)]">
-                        <div className="size-12 rounded-2xl bg-[#8ce0ff]/15 text-[#8ce0ff] flex items-center justify-center mx-auto">
-                            <CheckCircle2Icon className="size-6" />
-                        </div>
-                        <h1 className="buffer-heading text-2xl font-semibold !text-white">
-                            PostRelay {confirmedPlan === "agency" ? "Studio" : "Pro"} activated
-                        </h1>
-                        <p className="text-sm text-[#a9c0d1]">
-                            Payment confirmed. Redirecting to your dashboard with your new features unlocked...
-                        </p>
-                    </div>
-                ) : (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                         {/* LEFT COLUMN (5 cols): Plan Selection + Order Summary + Unlocked Benefits */}
                         <div className="lg:col-span-5 space-y-5">
                             <div className="space-y-1.5">
@@ -781,10 +764,9 @@ export default function Checkout() {
                                         )}
                                     </>
                                 )}
-                            </div>
                         </div>
                     </div>
-                )}
+                </div>
             </main>
         </div>
     );

@@ -10,31 +10,34 @@ createRoot(document.getElementById("root")!).render(
         <AuthProvider>
             <App />
             <Toaster
-                position="top-right"
-                gutter={10}
+                position="bottom-right"
+                containerStyle={{ bottom: 20, right: 20 }}
+                gutter={8}
                 toastOptions={{
-                    duration: 3600,
+                    duration: 3200,
                     style: {
-                        background: "#162633",
-                        color: "#fbfdfe",
-                        border: "1px solid rgba(140, 224, 255, 0.22)",
-                        borderRadius: "14px",
-                        padding: "11px 16px",
+                        background: "transparent",
+                        backdropFilter: "blur(12px)",
+                        WebkitBackdropFilter: "blur(12px)",
+                        color: "#162633",
+                        border: "1px solid rgba(22, 38, 51, 0.15)",
+                        borderRadius: "9999px",
+                        padding: "8px 16px",
                         fontSize: "13px",
                         fontWeight: 500,
-                        boxShadow: "0 18px 40px -18px rgba(22, 38, 51, 0.45)",
+                        boxShadow: "none",
                     },
                     success: {
                         iconTheme: {
-                            primary: "#8ce0ff",
-                            secondary: "#162633",
+                            primary: "#0f6896",
+                            secondary: "#ffffff",
                         },
                     },
                     error: {
-                        duration: 4500,
+                        duration: 4200,
                         iconTheme: {
-                            primary: "#fb7185",
-                            secondary: "#162633",
+                            primary: "#e11d48",
+                            secondary: "#ffffff",
                         },
                     },
                 }}
