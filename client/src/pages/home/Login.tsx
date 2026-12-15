@@ -9,6 +9,7 @@ import {
     LockIcon,
     MailIcon,
     PlayIcon,
+    SparklesIcon,
     User2Icon,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -36,17 +37,60 @@ function GoogleLogo({ className = "size-4.5" }: { className?: string }) {
     );
 }
 
-function resolveSafeNext(raw: string | null): string {
-    if (!raw || !raw.startsWith("/dashboard")) return "/dashboard";
+function resolveSafeNext(raw: string | null, fallback = "/dashboard"): string {
+    if (!raw || !raw.startsWith("/dashboard")) return fallback;
     return raw;
 }
+
+const PLAN_SUMMARY: Record<
+    "starter" | "pro" | "agency",
+    {
+        name: string;
+        monthly: string;
+        yearly: string;
+        perks: string;
+    }
+> = {
+    starter: {
+        name: "Starter",
+        monthly: "Free",
+        yearly: "Free",
+        perks: "3 social channels, 15 scheduled posts/mo, and 25 AI credits/mo.",
+    },
+    pro: {
+        name: "Pro",
+        monthly: "$12/mo",
+        yearly: "$9/mo (billed yearly)",
+        perks: "Unlimited channels, 200 AI credits/mo, Audience Pre-Flight, and 1-to-Many Remix.",
+    },
+    agency: {
+        name: "Studio",
+        monthly: "$39/mo",
+        yearly: "$29/mo (billed yearly)",
+        perks: "Unlimited channels, 5 team seats, 2,000 AI credits/mo, and priority publishing.",
+    },
+};
 
 export default function Login() {
     const { user, login, register, loginWithGoogle, sendPasswordReset, loginDemo } = useAuth();
     const [searchParams] = useSearchParams();
     const initialEmail = searchParams.get("email") || "";
-    const initialModeSignup = searchParams.get("mode") === "signup" || Boolean(initialEmail);
-    const nextPath = resolveSafeNext(searchParams.get("next"));
+    const rawPlan = searchParams.get("plan");
+    const normalizedPlan = rawPlan === "studio" ? "agency" : rawPlan;
+    const selectedPlan: "starter" | "pro" | "agency" | null =
+        normalizedPlan === "pro" || normalizedPlan === "agency" || normalizedPlan === "starter"
+            ? normalizedPlan
+            : null;
+    const selectedCycle: "monthly" | "yearly" = searchParams.get("cycle") === "yearly" ? "yearly" : "monthly";
+    const initialModeSignup =
+        searchParams.get("mode") === "signup" || Boolean(initialEmail) || Boolean(selectedPlan);
+    const defaultNextPath =
+        selectedPlan === "pro" || selectedPlan === "agency"
+            ? `/dashboard/settings?checkout=${selectedPlan}&cycle=${selectedCycle}&from=pricing`
+            : "/dashboard";
+    const nextPath = resolveSafeNext(searchParams.get("next"), defaultNextPath);
+    const planMeta = selectedPlan ? PLAN_SUMMARY[selectedPlan] : null;
+    const isPaidPlanSelected = selectedPlan === "pro" || selectedPlan === "agency";
 
     const [loginState, setLoginState] = useState(!initialModeSignup);
     const [name, setName] = useState("");
@@ -78,7 +122,7 @@ export default function Login() {
             } else {
                 await register(name, email, password);
             }
-            navigate(nextPath);
+            navigate(nextPath, { replace: true });
         } catch (err) {
             setError(err instanceof Error ? err.message : "Authentication failed");
         } finally {
@@ -92,7 +136,7 @@ export default function Login() {
         setGoogleLoading(true);
         try {
             await loginWithGoogle();
-            navigate(nextPath);
+            navigate(nextPath, { replace: true });
         } catch (err) {
             setError(err instanceof Error ? err.message : "Google sign-in failed");
         } finally {
@@ -137,9 +181,29 @@ export default function Login() {
                             <img src="/logo-full.png?v=4" alt="PostRelay" className="h-14 sm:h-15 w-auto object-contain" />
                         </Link>
                         <p className="text-[#5e7180] text-sm mt-1.5">
-                            {loginState ? "Sign in to your workspace" : "Create your free PostRelay workspace"}
+                            {loginState ? "Sign in to your workspace" : "Create your PostRelay workspace"}
                         </p>
                     </div>
+
+                    {planMeta && (
+                        <div className="mb-5 rounded-2xl bg-[#f3f7fa] border border-[#cde5f4] px-4 py-3 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#162633]">
+                                    <SparklesIcon className="size-3.5 text-[#0f6896]" />
+                                    PostRelay {planMeta.name}
+                                </span>
+                                <span className="text-[11px] font-semibold text-[#0f6896] tabular-nums">
+                                    {selectedCycle === "yearly" ? planMeta.yearly : planMeta.monthly}
+                                </span>
+                            </div>
+                            <p className="text-[11px] text-[#5e7180] leading-relaxed">{planMeta.perks}</p>
+                            {isPaidPlanSelected && (
+                                <p className="text-[11px] text-[#0f6896] font-medium pt-0.5">
+                                    Checkout opens right after account setup, then redirects to your dashboard.
+                                </p>
+                            )}
+                        </div>
+                    )}
 
                     {error && (
                         <div className="mb-4 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700">

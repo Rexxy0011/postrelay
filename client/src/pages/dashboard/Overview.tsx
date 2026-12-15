@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
     ArrowRightIcon,
     CalendarClockIcon,
+    CheckCircle2Icon,
     CheckIcon,
     ClockIcon,
     LightbulbIcon,
@@ -10,6 +11,8 @@ import {
     PlusIcon,
     RefreshCwIcon,
     SendIcon,
+    SparklesIcon,
+    XIcon,
 } from "lucide-react";
 import { SiFacebook, SiInstagram, SiX } from "@icons-pack/react-simple-icons";
 import {
@@ -48,9 +51,27 @@ function timeAgo(iso: string): string {
     return `${Math.floor(hours / 24)}d ago`;
 }
 
+function normalizeSubscribedPlan(raw: string | null | undefined): "pro" | "agency" | null {
+    if (raw === "pro") return "pro";
+    if (raw === "agency" || raw === "studio") return "agency";
+    return null;
+}
+
 export default function Overview() {
     const { user, setUser } = useAuth();
+    const location = useLocation();
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const [subscribedBanner, setSubscribedBanner] = useState<"pro" | "agency" | null>(() => {
+        const statePlan = (location.state as { subscribedPlan?: string } | null)?.subscribedPlan;
+        const queryPlan = searchParams.get("subscribed");
+        const storedPlan = sessionStorage.getItem("postrelay_just_subscribed");
+        return (
+            normalizeSubscribedPlan(statePlan) ||
+            normalizeSubscribedPlan(queryPlan) ||
+            normalizeSubscribedPlan(storedPlan)
+        );
+    });
 
     const [data, setData] = useState<DashboardStatsResponse | null>(null);
     const [activities, setActivities] = useState<ActivityItem[]>([]);
@@ -81,6 +102,15 @@ export default function Overview() {
             setLoading(false);
         }
     };
+
+    useEffect(() => {
+        if (sessionStorage.getItem("postrelay_just_subscribed")) {
+            sessionStorage.removeItem("postrelay_just_subscribed");
+        }
+        if (searchParams.has("subscribed")) {
+            setSearchParams({}, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
 
     useEffect(() => {
         let active = true;
@@ -173,6 +203,73 @@ export default function Overview() {
 
     return (
         <div className="space-y-6 pb-4">
+            {/* Newly Subscribed Plan Benefits Welcome Banner */}
+            {subscribedBanner && (
+                <div className="rounded-2xl bg-[#162633] text-white p-5 sm:p-6 shadow-[0_20px_50px_-24px_rgba(22,38,51,0.45)] ring-1 ring-[#8ce0ff]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="space-y-2.5 min-w-0">
+                        <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#8ce0ff]/15 text-[#8ce0ff]">
+                                <SparklesIcon className="size-3" />
+                                PostRelay {subscribedBanner === "agency" ? "Studio" : "Pro"} Active
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] text-[#9bb3c5]">
+                                <CheckCircle2Icon className="size-3.5 text-emerald-400" />
+                                Plan upgrades are final and non-refundable
+                            </span>
+                        </div>
+                        <div className="text-base sm:text-lg font-semibold">
+                            Your {subscribedBanner === "agency" ? "Studio" : "Pro"} benefits are unlocked and ready to use.
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {(subscribedBanner === "agency"
+                                ? [
+                                      "Unlimited channels",
+                                      "2,000 AI credits/mo",
+                                      "Audience Pre-Flight",
+                                      "5 team seats",
+                                      "Client Brand Voice DNA",
+                                      "Priority publishing queue",
+                                  ]
+                                : [
+                                      "Unlimited channels",
+                                      "200 AI credits/mo",
+                                      "Audience Pre-Flight",
+                                      "1-to-Many Platform Remix",
+                                      "Calendar Gap Autopilot",
+                                      "Evergreen Relay",
+                                  ]
+                            ).map((perk) => (
+                                <span
+                                    key={perk}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/8 border border-white/10 text-[11px] font-medium text-[#d8e8f3]"
+                                >
+                                    <CheckIcon className="size-3 text-[#8ce0ff]" />
+                                    {perk}
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                        <Link
+                            to="/dashboard/create"
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#8ce0ff] hover:bg-[#64d2ff] text-[#162633] text-xs font-semibold transition-colors"
+                        >
+                            <span>Open Compose</span>
+                            <ArrowRightIcon className="size-3.5" />
+                        </Link>
+                        <button
+                            type="button"
+                            onClick={() => setSubscribedBanner(null)}
+                            className="p-2 rounded-full text-[#9bb3c5] hover:text-white hover:bg-white/10 transition-colors"
+                            aria-label="Dismiss welcome banner"
+                        >
+                            <XIcon className="size-4" />
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* Editorial Workspace Header */}
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div>

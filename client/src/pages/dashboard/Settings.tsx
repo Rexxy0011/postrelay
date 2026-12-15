@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
     ArrowRightIcon,
     CheckCircle2Icon,
@@ -94,7 +94,9 @@ interface ActiveModalCheckout {
 
 export default function Settings() {
     const { user, setUser } = useAuth();
+    const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
+    const autoCheckoutRanRef = useRef(false);
 
     const [name, setName] = useState(user?.name || "");
     const [timezone, setTimezone] = useState(user?.timezone || "UTC");
@@ -105,6 +107,10 @@ export default function Settings() {
         user?.topic_bank || "Product updates, Behind-the-scenes workflow tips, Creator productivity, Customer stories"
     );
     const initialBillingParam = searchParams.get("billing");
+    const initialCycleParam = searchParams.get("cycle") === "yearly" ? "yearly" : "monthly";
+    const redirectOnPaidRef = useRef(
+        searchParams.get("from") === "pricing" || Boolean(searchParams.get("checkout"))
+    );
     const [saving, setSaving] = useState(false);
     const [savedMsg, setSavedMsg] = useState<string | null>(
         initialBillingParam === "success"
@@ -115,7 +121,7 @@ export default function Settings() {
         initialBillingParam === "cancelled" ? "Checkout was cancelled before payment completed." : null
     );
 
-    const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
+    const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(initialCycleParam);
     const [paymentProvider, setPaymentProvider] = useState<"stripe" | "cryptomus">("stripe");
     const [cryptoCoin, setCryptoCoin] = useState<"USDT" | "BTC" | "ETH" | "SOL">("USDT");
     const [invoices, setInvoices] = useState<BillingInvoice[]>([]);
@@ -164,8 +170,53 @@ export default function Settings() {
                 refreshBilling();
             }
             setSearchParams({}, { replace: true });
+            return;
         }
-    }, [searchParams, setSearchParams, setUser]);
+
+        const rawCheckout = searchParams.get("checkout");
+        const checkoutPlan: "pro" | "agency" | null =
+            rawCheckout === "pro" ? "pro" : rawCheckout === "agency" || rawCheckout === "studio" ? "agency" : null;
+        if (checkoutPlan && !autoCheckoutRanRef.current && user) {
+            autoCheckoutRanRef.current = true;
+            redirectOnPaidRef.current = true;
+            const cycleParam: "monthly" | "yearly" =
+                searchParams.get("cycle") === "yearly" ? "yearly" : "monthly";
+
+            if (PLAN_RANK[user.plan] >= PLAN_RANK[checkoutPlan]) {
+                sessionStorage.setItem("postrelay_just_subscribed", user.plan);
+                navigate(`/dashboard?subscribed=${user.plan}`, {
+                    replace: true,
+                    state: { subscribedPlan: user.plan },
+                });
+                return;
+            }
+
+            api.createCheckout({
+                plan: checkoutPlan,
+                billingCycle: cycleParam,
+                provider: "stripe",
+            })
+                .then((res) => {
+                    setBillingCycle(cycleParam);
+                    refreshBilling();
+                    setSearchParams({}, { replace: true });
+                    if (res.checkoutUrl && res.mode !== "simulator") {
+                        window.location.assign(res.checkoutUrl);
+                        return;
+                    }
+                    setCardError(null);
+                    setActiveCheckout({
+                        invoice: res.invoice,
+                        cryptoDetails: res.cryptoDetails,
+                    });
+                })
+                .catch((err) => {
+                    autoCheckoutRanRef.current = false;
+                    setSearchParams({}, { replace: true });
+                    setErrorMsg(err instanceof Error ? err.message : "Could not open plan checkout.");
+                });
+        }
+    }, [navigate, searchParams, setSearchParams, setUser, user]);
 
     const handleSaveProfile = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -315,6 +366,17 @@ export default function Settings() {
             setUser(updated);
             setActiveCheckout(null);
             refreshBilling();
+            window.dispatchEvent(new Event("postrelay:workspace-refresh"));
+
+            if (redirectOnPaidRef.current) {
+                sessionStorage.setItem("postrelay_just_subscribed", updated.plan);
+                navigate(`/dashboard?subscribed=${updated.plan}`, {
+                    replace: true,
+                    state: { subscribedPlan: updated.plan },
+                });
+                return;
+            }
+
             setSavedMsg(
                 `Upgraded to ${getPlanLabel(updated.plan)}. Your new limits are active immediately. All plan upgrades are final and non-refundable.`
             );

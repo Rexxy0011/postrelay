@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRightIcon, CheckIcon, SparklesIcon } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
 
 interface PlanFeature {
     label: string;
@@ -44,7 +45,7 @@ const PLANS: PlanSpec[] = [
         yearly: 9,
         highlight: true,
         badge: "Most popular",
-        cta: "Start 14-day free trial",
+        cta: "Get started with Pro",
         features: [
             { label: "Unlimited social channels" },
             { label: "Unlimited scheduled posts & auto-publishing" },
@@ -61,7 +62,7 @@ const PLANS: PlanSpec[] = [
         monthly: 39,
         yearly: 29,
         highlight: false,
-        cta: "Start Studio trial",
+        cta: "Get started with Studio",
         features: [
             { label: "Everything in Pro, plus 5 team seats" },
             { label: "2,000 AI Studio & Remix credits / month" },
@@ -75,8 +76,21 @@ const PLANS: PlanSpec[] = [
 const CHANNEL_COUNTS = [3, 5, 8, 12] as const;
 
 export default function Pricing() {
+    const { user } = useAuth();
     const [billing, setBilling] = useState<"monthly" | "yearly">("yearly");
     const [channels, setChannels] = useState<(typeof CHANNEL_COUNTS)[number]>(5);
+
+    const getPlanDestination = (planId: string): string => {
+        if (planId === "starter") {
+            return user ? "/dashboard" : "/login?mode=signup&plan=starter";
+        }
+        const apiPlan = planId === "studio" ? "agency" : "pro";
+        const checkoutPath = `/dashboard/settings?checkout=${apiPlan}&cycle=${billing}&from=pricing`;
+        if (user) {
+            return checkoutPath;
+        }
+        return `/login?mode=signup&plan=${apiPlan}&cycle=${billing}&next=${encodeURIComponent(checkoutPath)}`;
+    };
 
     const proPrice = billing === "yearly" ? 9 : 12;
     const perChannelCost = channels * 12; // typical $12/channel team tier
@@ -275,7 +289,7 @@ export default function Pricing() {
 
                                 {/* CTA Button */}
                                 <Link
-                                    to="/login"
+                                    to={getPlanDestination(plan.id)}
                                     className={`inline-flex items-center justify-center gap-2 font-semibold text-sm px-6 py-3.5 rounded-full transition-colors ${
                                         plan.highlight
                                             ? "bg-[#8ce0ff] text-[#162633] hover:bg-[#64d2ff]"
