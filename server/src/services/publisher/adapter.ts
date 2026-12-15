@@ -1,4 +1,7 @@
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { env } from "../../config/env.js";
 
 export type PlatformId = "twitter" | "linkedin" | "facebook" | "instagram";
 
@@ -59,6 +62,28 @@ export class SimulatedPublisherAdapter implements PublisherAdapter {
 }
 
 const ZERNIO_BASE = (process.env.ZERNIO_API_BASE_URL || "https://zernio.com/api/v1").replace(/\/$/, "");
+const zernioMediaCache = new Map<string, { publicUrl: string; expiresAt: number }>();
+
+function mimeTypeFromFilename(filename: string): string {
+    const ext = path.extname(filename).toLowerCase();
+    switch (ext) {
+        case ".jpg":
+        case ".jpeg":
+            return "image/jpeg";
+        case ".png":
+            return "image/png";
+        case ".webp":
+            return "image/webp";
+        case ".gif":
+            return "image/gif";
+        case ".mp4":
+            return "video/mp4";
+        case ".mov":
+            return "video/quicktime";
+        default:
+            return "image/jpeg";
+    }
+}
 
 export class ZernioPublisherAdapter implements PublisherAdapter {
     readonly name = "zernio";
@@ -66,6 +91,74 @@ export class ZernioPublisherAdapter implements PublisherAdapter {
 
     constructor(apiKey: string) {
         this.apiKey = apiKey;
+    }
+
+    private async resolvePublicMediaUrl(rawUrl: string): Promise<string | null> {
+        if (/^https?:\/\//i.test(rawUrl)) {
+            return rawUrl;
+        }
+
+        if (!rawUrl.startsWith("/uploads/")) {
+            return null;
+        }
+
+        const cached = zernioMediaCache.get(rawUrl);
+        if (cached && cached.expiresAt > Date.now()) {
+            return cached.publicUrl;
+        }
+
+        const filename = path.basename(rawUrl);
+        const fullPath = path.join(env.uploadsDir, filename);
+        let buffer: Buffer;
+        try {
+            buffer = await fs.readFile(fullPath);
+        } catch {
+            throw new Error(`Uploaded media file "${filename}" could not be found on disk. Please re-attach it.`);
+        }
+
+        const contentType = mimeTypeFromFilename(filename);
+        const presignRes = await fetch(`${ZERNIO_BASE}/media/presign`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${this.apiKey}`,
+            },
+            body: JSON.stringify({ filename, contentType }),
+        });
+
+        if (!presignRes.ok) {
+            const errText = await presignRes.text();
+            throw new Error(`Could not prepare media upload (${presignRes.status}): ${errText}`);
+        }
+
+        const presigned = (await presignRes.json()) as {
+            uploadUrl?: string;
+            publicUrl?: string;
+            expiresIn?: number;
+        };
+        if (!presigned.uploadUrl || !presigned.publicUrl) {
+            throw new Error("Media presign response did not return upload and public URLs.");
+        }
+
+        const putRes = await fetch(presigned.uploadUrl, {
+            method: "PUT",
+            headers: {
+                "Content-Type": contentType,
+            },
+            body: new Uint8Array(buffer),
+        });
+
+        if (!putRes.ok) {
+            const errText = await putRes.text();
+            throw new Error(`Media upload to publishing storage failed (${putRes.status}): ${errText}`);
+        }
+
+        const ttlMs = Math.min((presigned.expiresIn ?? 3600) * 1000, 30 * 60 * 1000);
+        zernioMediaCache.set(rawUrl, {
+            publicUrl: presigned.publicUrl,
+            expiresAt: Date.now() + ttlMs,
+        });
+        return presigned.publicUrl;
     }
 
     async publish(post: PublishablePost, account: ConnectedAccount): Promise<PublishResult> {
@@ -90,10 +183,18 @@ export class ZernioPublisherAdapter implements PublisherAdapter {
                 : post.mediaUrl
                   ? [post.mediaUrl]
                   : [];
-        const publicMedia = rawMedia.filter((u) => /^https?:\/\//i.test(u));
-        if (publicMedia.length > 0) {
-            payload.mediaItems = publicMedia.map((url) => ({
-                type: post.mediaType === "video" ? "video" : "image",
+
+        const resolvedUrls = (await Promise.all(rawMedia.map((u) => this.resolvePublicMediaUrl(u)))).filter(
+            (u): u is string => Boolean(u)
+        );
+
+        if (account.platform === "instagram" && resolvedUrls.length === 0) {
+            throw new Error("Instagram posts require at least one attached image or video.");
+        }
+
+        if (resolvedUrls.length > 0) {
+            payload.mediaItems = resolvedUrls.map((url) => ({
+                type: post.mediaType === "video" || /\.(mp4|mov)(\?|$)/i.test(url) ? "video" : "image",
                 url,
             }));
         }
@@ -113,17 +214,24 @@ export class ZernioPublisherAdapter implements PublisherAdapter {
         }
 
         const data = (await response.json()) as {
-            post?: { _id?: string; id?: string; url?: string };
+            post?: {
+                _id?: string;
+                id?: string;
+                url?: string;
+                platforms?: Array<{ platform?: string; platformPostUrl?: string }>;
+            };
             _id?: string;
             id?: string;
             url?: string;
         };
         const externalId = data.post?._id || data.post?.id || data._id || data.id || `zernio_${Date.now()}`;
+        const platformPostUrl = data.post?.platforms?.find((p) => p.platform === account.platform)?.platformPostUrl
+            || data.post?.platforms?.[0]?.platformPostUrl;
         return {
             platform: account.platform,
             handle: account.handle,
             externalId,
-            url: data.post?.url || data.url || PLATFORM_URLS[account.platform](account.handle, externalId),
+            url: platformPostUrl || data.post?.url || data.url || PLATFORM_URLS[account.platform](account.handle, externalId),
             publishedAt: new Date().toISOString(),
             provider: this.name,
         };
