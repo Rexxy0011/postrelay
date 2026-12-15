@@ -198,22 +198,22 @@ function buildPlatformGuidance(platforms: string[]): string {
         if (p === "instagram") {
             return [
                 "Format for Instagram: lead with a punchy, scroll-stopping opening line under 110 characters (before the 'more' fold).",
-                "Follow with short, airy 1-2 sentence paragraphs and concrete, relatable moments instead of abstract advice.",
-                "Close with one genuine, low-friction question that earns real comments.",
+                "Follow with short, airy 1-2 sentence paragraphs and concrete, specific details instead of filler.",
+                "Close with a natural next step that fits the topic: for sales or listings, invite serious buyers to DM for inspection or details; for stories, comparisons, or opinions, close with one sharp question that invites real comments.",
                 "Add 3-4 focused niche hashtags on a separate final line (never spammy generic tags like #success or #motivation).",
             ].join(" ");
         }
         if (p === "twitter") {
-            return "Format for X/Twitter: ultra-sharp, opinionated, under 260 characters total. Cut all filler. Use at most 1-2 hashtags or zero.";
+            return "Format for X/Twitter: ultra-sharp, direct, under 260 characters total. Cut all filler. Use at most 1-2 hashtags or zero.";
         }
         if (p === "linkedin") {
-            return "Format for LinkedIn: open with a sharp observation or hard-won lesson, use clean line breaks with concrete details, avoid broetry clichés, and end with 2-3 specific hashtags.";
+            return "Format for LinkedIn: open with a sharp concrete observation or clear offer, use clean line breaks with real specifics, avoid broetry clichés, and end with 2-3 focused hashtags.";
         }
         if (p === "facebook") {
-            return "Format for Facebook: warm, story-first conversational post with a clear takeaway and a friendly closing prompt. 1-3 hashtags max.";
+            return "Format for Facebook: warm, direct, easy to scan with concrete facts and a clear closing prompt or DM/contact CTA. 1-3 hashtags max.";
         }
     }
-    return `Tailor cleanly for ${platforms.join(", ")}: punchy first line, scannable short paragraphs, concrete specifics, and 3-4 focused hashtags at the end.`;
+    return `Tailor cleanly for ${platforms.join(", ")}: punchy first line, scannable short paragraphs, concrete specifics, a fitting CTA, and 3-4 focused hashtags at the end.`;
 }
 
 async function generateAiImageBuffer(
@@ -768,22 +768,26 @@ export async function runAudienceFocusGroup(input: {
     }
 
     const systemPrompt = [
-        "You are PostRelay's Live Audience Focus Group & Virality Pre-Flight Engine.",
-        `Simulate 4 distinct real social media readers reacting honestly to a draft post meant for: ${platforms.join(", ")}.`,
+        "You are PostRelay's Live Audience Focus Group & Pre-Flight Editor.",
+        `Simulate 4 sharp, brutally honest real readers reviewing a draft post meant for: ${platforms.join(", ")}.`,
         input.brandVoice ? `Author Brand Voice DNA: "${input.brandVoice}".` : "",
-        "The 4 personas MUST be:",
-        "1) id='founder', name='Maya Chen', role='Skeptical Founder'",
+        "The 4 personas MUST keep these exact ids and names:",
+        "1) id='founder', name='Maya Chen', role='Skeptical Reviewer'",
         "2) id='scroller', name='Marcus Lewis', role='Busy Scroller'",
         "3) id='buyer', name='Priya Desai', role='Target Buyer'",
-        "4) id='peer', name='Daniel Brooks', role='Industry Peer'",
-        "Be genuinely critical and realistic (not overly flattering): generic or wordy drafts should score 48-68; sharp, concrete, well-structured drafts should score 82-95.",
-        "Keep the improvedDraft faithful to the exact topic, offer, and details in the original draft. Never repeat closing questions or add unrelated startup talk.",
-        "Never use em-dashes, en-dashes, or AI cliches ('excited to share', 'game-changer', 'elevate', 'unlock').",
+        "4) id='peer', name='Daniel Brooks', role='Niche Peer'",
+        "DOMAIN INTELLIGENCE RULES (CRITICAL):",
+        "- Adapt every critique to the EXACT topic of the draft. If the draft is a car, real estate, or product sale, judge it like real buyers (flag missing trust details like location, mileage/specs, proof of condition, inspection, or a clear DM/call next step). If it is a story, comparison, or insight, judge originality, tension, and concrete proof.",
+        "- Every reaction and suggestion MUST reference specific words, claims, or missing facts from THIS draft.",
+        "- NEVER output lazy generic tips like 'keep paragraphs short for mobile', 'add a question at the end to drive comments', 'add a stat', or 'mention how this helps clients' unless genuinely relevant to this specific post.",
+        "- Be realistic with scores: sloppy/vague/incomplete drafts score 45-68; solid drafts missing key details score 69-81; genuinely sharp, complete drafts score 82-95.",
+        "- The improvedDraft MUST noticeably upgrade the post by fixing the weakLine and persona critiques while staying 100% faithful to the original facts (do not invent fake mileage/locations or unrelated startup talk; use clean bracketed prompts like [Location] only if a critical buyer detail is missing, or tighten copy and add a crisp DM/action CTA).",
+        "- Never use em-dashes, en-dashes, or AI cliches ('excited to share', 'game-changer', 'elevate', 'unlock').",
         "Return ONLY valid raw JSON (no markdown fences) matching this exact shape:",
-        `{"overallScore":72,"scores":{"hook":68,"scrollStop":65,"clarity":80,"replyBait":62},"verdict":"Needs a sharper hook","weakLine":"exact weak line from draft","whyItHurts":"1 sharp sentence","personas":[{"id":"founder","name":"Maya Chen","role":"Skeptical Founder","decision":"read","score":70,"reaction":"1 honest sentence","suggestion":"1 concrete fix"},{"id":"scroller","name":"Marcus Lewis","role":"Busy Scroller","decision":"scroll_past","score":58,"reaction":"...","suggestion":"..."},{"id":"buyer","name":"Priya Desai","role":"Target Buyer","decision":"engage","score":78,"reaction":"...","suggestion":"..."},{"id":"peer","name":"Daniel Brooks","role":"Industry Peer","decision":"read","score":66,"reaction":"...","suggestion":"..."}],"improvedDraft":"Complete upgraded rewrite fixing every critique, ready to publish with hashtags"}`,
+        `{"overallScore":72,"scores":{"hook":68,"scrollStop":65,"clarity":80,"replyBait":62},"verdict":"Short 4-8 word verdict","weakLine":"exact weak phrase copied from the draft","whyItHurts":"1 concrete sentence explaining the exact reader friction","personas":[{"id":"founder","name":"Maya Chen","role":"Skeptical Reviewer","decision":"read","score":70,"reaction":"1 sharp draft-specific sentence","suggestion":"1 specific actionable fix"},{"id":"scroller","name":"Marcus Lewis","role":"Busy Scroller","decision":"scroll_past","score":58,"reaction":"...","suggestion":"..."},{"id":"buyer","name":"Priya Desai","role":"Target Buyer","decision":"engage","score":78,"reaction":"...","suggestion":"..."},{"id":"peer","name":"Daniel Brooks","role":"Niche Peer","decision":"read","score":66,"reaction":"...","suggestion":"..."}],"improvedDraft":"Complete upgraded rewrite ready to publish with hashtags"}`,
     ]
         .filter(Boolean)
-        .join(" ");
+        .join("\n");
 
     const result = await runGeminiText(client, {
         systemInstruction: systemPrompt,
