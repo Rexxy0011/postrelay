@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
     SparklesIcon,
     ZapIcon,
@@ -7,6 +7,7 @@ import {
     Trash2Icon,
     PlayIcon,
     ArrowUpRightIcon,
+    LockIcon,
     MessageSquareIcon,
     AtSignIcon,
     MailIcon,
@@ -16,6 +17,8 @@ import {
 } from "lucide-react";
 import { SiFacebook, SiInstagram, SiX } from "@icons-pack/react-simple-icons";
 import { api, type AiGeneration, type AiRule, type PlatformId } from "@/services/api";
+import { useAuth } from "@/context/AuthContext";
+import { getPlanLimits } from "@/config/plans";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 
@@ -67,6 +70,8 @@ const TONE_OPTIONS: SelectOption[] = [
 ];
 
 export default function AiStudio() {
+    const { user } = useAuth();
+    const planLimits = getPlanLimits(user?.plan);
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const [tab, setTab] = useState<"rules" | "history">(() =>
@@ -75,6 +80,7 @@ export default function AiStudio() {
     const [rules, setRules] = useState<AiRule[]>([]);
     const [generations, setGenerations] = useState<AiGeneration[]>([]);
     const [loading, setLoading] = useState(true);
+    const [ruleError, setRuleError] = useState<string | null>(null);
 
     const [name, setName] = useState("");
     const [platform, setPlatform] = useState<PlatformId>("instagram");
@@ -105,9 +111,13 @@ export default function AiStudio() {
         };
     }, []);
 
+    const ruleLimitReached =
+        planLimits.maxAutoEngageRules !== null && rules.length >= planLimits.maxAutoEngageRules;
+
     const handleCreateRule = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!name.trim()) return;
+        if (!name.trim() || ruleLimitReached) return;
+        setRuleError(null);
         setCreating(true);
         try {
             const { rule } = await api.createRule({
@@ -122,6 +132,8 @@ export default function AiStudio() {
             setName("");
             setKeywords("");
             setInstructions("");
+        } catch (err) {
+            setRuleError(err instanceof Error ? err.message : "Could not create Auto-Engage rule");
         } finally {
             setCreating(false);
         }
@@ -268,14 +280,39 @@ export default function AiStudio() {
                             />
                         </div>
 
-                        <button
-                            type="submit"
-                            disabled={creating}
-                            className="w-full inline-flex items-center justify-center gap-1.5 bg-[#8ce0ff] hover:bg-[#64d2ff] text-[#162633] text-sm font-semibold py-2.5 rounded-full disabled:opacity-50"
-                        >
-                            <PlusIcon className="size-4" />
-                            {creating ? "Saving Rule..." : "Add Auto-Engage Rule"}
-                        </button>
+                        {ruleError && (
+                            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700">
+                                {ruleError}
+                            </div>
+                        )}
+
+                        {ruleLimitReached ? (
+                            <div className="rounded-xl bg-[#f3f7fa] border border-[#dce6ee] p-3.5 space-y-2.5">
+                                <div className="flex items-start gap-2 text-xs text-[#3d4e5c]">
+                                    <LockIcon className="size-3.5 text-[#5e7180] shrink-0 mt-0.5" />
+                                    <span>
+                                        Starter (Free) includes {planLimits.maxAutoEngageRules} Auto-Engage rule. Upgrade
+                                        to Pro for unlimited rules.
+                                    </span>
+                                </div>
+                                <Link
+                                    to="/dashboard/settings#billing"
+                                    className="w-full inline-flex items-center justify-center gap-1.5 bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-semibold py-2.5 rounded-full transition-colors"
+                                >
+                                    <span>Upgrade to Pro</span>
+                                    <ArrowUpRightIcon className="size-3.5 text-[#8ce0ff]" />
+                                </Link>
+                            </div>
+                        ) : (
+                            <button
+                                type="submit"
+                                disabled={creating}
+                                className="w-full inline-flex items-center justify-center gap-1.5 bg-[#8ce0ff] hover:bg-[#64d2ff] text-[#162633] text-sm font-semibold py-2.5 rounded-full disabled:opacity-50"
+                            >
+                                <PlusIcon className="size-4" />
+                                {creating ? "Saving Rule..." : "Add Auto-Engage Rule"}
+                            </button>
+                        )}
                     </form>
 
                     <div className="lg:col-span-7 space-y-4">

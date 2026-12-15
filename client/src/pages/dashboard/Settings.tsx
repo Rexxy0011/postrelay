@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
     ArrowRightIcon,
     CheckCircle2Icon,
@@ -94,6 +94,7 @@ interface ActiveModalCheckout {
 
 export default function Settings() {
     const { user, setUser } = useAuth();
+    const location = useLocation();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const autoCheckoutRanRef = useRef(false);
@@ -108,9 +109,6 @@ export default function Settings() {
     );
     const initialBillingParam = searchParams.get("billing");
     const initialCycleParam = searchParams.get("cycle") === "yearly" ? "yearly" : "monthly";
-    const redirectOnPaidRef = useRef(
-        searchParams.get("from") === "pricing" || Boolean(searchParams.get("checkout"))
-    );
     const [saving, setSaving] = useState(false);
     const [savedMsg, setSavedMsg] = useState<string | null>(
         initialBillingParam === "success"
@@ -156,18 +154,45 @@ export default function Settings() {
             .catch(() => {});
     };
 
+    const redirectAfterPlanChange = useCallback(
+        (type: "upgrade" | "downgrade", fromPlan: "starter" | "pro" | "agency", toPlan: "starter" | "pro" | "agency") => {
+            const payload = { type, fromPlan, toPlan };
+            sessionStorage.setItem("postrelay_plan_change", JSON.stringify(payload));
+            window.dispatchEvent(new Event("postrelay:workspace-refresh"));
+            navigate(`/dashboard?plan_changed=${type}&plan=${toPlan}`, {
+                replace: true,
+                state: { planChange: payload },
+            });
+        },
+        [navigate]
+    );
+
     useEffect(() => {
         refreshBilling();
     }, []);
 
     useEffect(() => {
+        if (location.hash === "#billing") {
+            requestAnimationFrame(() => {
+                document.getElementById("billing")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+        }
+    }, [location.hash]);
+
+    useEffect(() => {
         const billingStatus = searchParams.get("billing");
         if (billingStatus === "success" || billingStatus === "cancelled") {
             if (billingStatus === "success") {
+                const previousPlan = user?.plan || "starter";
                 api.me()
-                    .then((r) => setUser(r.user))
-                    .catch(() => {});
-                refreshBilling();
+                    .then((r) => {
+                        setUser(r.user);
+                        redirectAfterPlanChange("upgrade", previousPlan, r.user.plan);
+                    })
+                    .catch(() => {
+                        setSearchParams({}, { replace: true });
+                    });
+                return;
             }
             setSearchParams({}, { replace: true });
             return;
@@ -178,16 +203,11 @@ export default function Settings() {
             rawCheckout === "pro" ? "pro" : rawCheckout === "agency" || rawCheckout === "studio" ? "agency" : null;
         if (checkoutPlan && !autoCheckoutRanRef.current && user) {
             autoCheckoutRanRef.current = true;
-            redirectOnPaidRef.current = true;
             const cycleParam: "monthly" | "yearly" =
                 searchParams.get("cycle") === "yearly" ? "yearly" : "monthly";
 
             if (PLAN_RANK[user.plan] >= PLAN_RANK[checkoutPlan]) {
-                sessionStorage.setItem("postrelay_just_subscribed", user.plan);
-                navigate(`/dashboard?subscribed=${user.plan}`, {
-                    replace: true,
-                    state: { subscribedPlan: user.plan },
-                });
+                redirectAfterPlanChange("upgrade", user.plan, user.plan);
                 return;
             }
 
@@ -216,7 +236,7 @@ export default function Settings() {
                     setErrorMsg(err instanceof Error ? err.message : "Could not open plan checkout.");
                 });
         }
-    }, [navigate, searchParams, setSearchParams, setUser, user]);
+    }, [redirectAfterPlanChange, searchParams, setSearchParams, setUser, user]);
 
     const handleSaveProfile = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -278,6 +298,7 @@ export default function Settings() {
     const handleConfirmDowngrade = async () => {
         if (!pendingDowngrade) return;
         const target = pendingDowngrade;
+        const previousPlan = currentPlan;
         setCheckoutBusy(target);
         setErrorMsg(null);
         setSavedMsg(null);
@@ -285,11 +306,7 @@ export default function Settings() {
             const { user: updated } = await api.updateProfile({ plan: target });
             setUser(updated);
             setPendingDowngrade(null);
-            setSavedMsg(
-                target === "starter"
-                    ? "Switched to Starter (Free). Paid plan features have been deactivated and no refund applies for the current billing period."
-                    : "Downgraded to Pro. Studio features have been deactivated and no refund applies for the current billing period."
-            );
+            redirectAfterPlanChange("downgrade", previousPlan, updated.plan);
         } catch (err) {
             setErrorMsg(err instanceof Error ? err.message : "Could not update plan.");
         } finally {
@@ -362,24 +379,12 @@ export default function Settings() {
                 targetInvoiceId = fresh.invoice.id;
             }
 
+            const previousPlan = currentPlan;
             const { user: updated } = await api.completeTestInvoice(targetInvoiceId);
             setUser(updated);
             setActiveCheckout(null);
             refreshBilling();
-            window.dispatchEvent(new Event("postrelay:workspace-refresh"));
-
-            if (redirectOnPaidRef.current) {
-                sessionStorage.setItem("postrelay_just_subscribed", updated.plan);
-                navigate(`/dashboard?subscribed=${updated.plan}`, {
-                    replace: true,
-                    state: { subscribedPlan: updated.plan },
-                });
-                return;
-            }
-
-            setSavedMsg(
-                `Upgraded to ${getPlanLabel(updated.plan)}. Your new limits are active immediately. All plan upgrades are final and non-refundable.`
-            );
+            redirectAfterPlanChange("upgrade", previousPlan, updated.plan);
         } catch (err) {
             setErrorMsg(err instanceof Error ? err.message : "Could not confirm test payment.");
         } finally {
@@ -519,7 +524,7 @@ export default function Settings() {
             </form>
 
             {/* Subscription & Checkout Section (Stripe + Cryptomus) */}
-            <div className="bg-[#fbfdfe] rounded-2xl border border-[#d9e4ec]/80 p-6 space-y-5">
+            <div id="billing" className="scroll-mt-24 bg-[#fbfdfe] rounded-2xl border border-[#d9e4ec]/80 p-6 space-y-5">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div>
                         <h2 className="buffer-heading text-xl font-semibold">Subscription &amp; Checkout</h2>

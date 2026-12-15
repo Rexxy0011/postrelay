@@ -9,6 +9,7 @@ import {
     HashIcon,
     ImagePlusIcon,
     LayersIcon,
+    LockIcon,
     Repeat2Icon,
     SaveIcon,
     SendIcon,
@@ -17,6 +18,7 @@ import {
     XIcon,
 } from "lucide-react";
 import { PLATFORMS } from "@/config/platforms";
+import { isPaidPlan } from "@/config/plans";
 import { api, type AudiencePreflightReport, type PlatformId, type SocialAccount } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
@@ -86,7 +88,8 @@ export default function CreatePost() {
     }, []);
 
     const connectedSet = new Set(accounts.filter((a) => a.status === "connected").map((a) => a.platform));
-    const hasRemixMode = selectedPlatforms.some((p) => Boolean(remixDrafts[p]));
+    const paid = isPaidPlan(user?.plan);
+    const hasRemixMode = paid && selectedPlatforms.some((p) => Boolean(remixDrafts[p]));
 
     const togglePlatform = (id: PlatformId) => {
         setSelectedPlatforms((prev) => {
@@ -109,7 +112,7 @@ export default function CreatePost() {
         setGenerating(true);
 
         try {
-            if (remixModeToggle) {
+            if (paid && remixModeToggle) {
                 const targetPlatforms =
                     selectedPlatforms.length > 0 ? selectedPlatforms : (["linkedin", "twitter", "instagram"] as PlatformId[]);
                 const res = await api.remixPost({
@@ -287,7 +290,7 @@ export default function CreatePost() {
                 mediaType: mediaUrl ? "image" : null,
                 mode,
                 scheduledFor: scheduledIso,
-                isEvergreen,
+                isEvergreen: paid && isEvergreen,
                 recycleIntervalDays,
             });
 
@@ -349,26 +352,40 @@ export default function CreatePost() {
                         </span>
 
                         <div className="flex flex-wrap items-center gap-2 ml-auto">
-                            <button
-                                type="button"
-                                onClick={() => setRemixModeToggle((v) => !v)}
-                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors border ${
-                                    remixModeToggle
-                                        ? "bg-[#edf6fb] border-[#9fd6f2] text-[#0f6896]"
-                                        : "bg-[#f6f9fb] border-[#e2ebf1] text-[#5e7180] hover:text-[#162633]"
-                                }`}
-                                title="Generate distinct platform-native drafts for each selected channel"
-                            >
-                                <LayersIcon className="size-3.5" />
-                                <span>1-to-Many</span>
-                                <span
-                                    className={`w-7 h-4 rounded-full p-0.5 flex items-center transition-colors ${
-                                        remixModeToggle ? "bg-[#0f6896] justify-end" : "bg-[#cbd8e2] justify-start"
+                            {paid ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setRemixModeToggle((v) => !v)}
+                                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors border ${
+                                        remixModeToggle
+                                            ? "bg-[#edf6fb] border-[#9fd6f2] text-[#0f6896]"
+                                            : "bg-[#f6f9fb] border-[#e2ebf1] text-[#5e7180] hover:text-[#162633]"
                                     }`}
+                                    title="Generate distinct platform-native drafts for each selected channel"
                                 >
-                                    <span className="size-3 rounded-full bg-white shadow-xs" />
-                                </span>
-                            </button>
+                                    <LayersIcon className="size-3.5" />
+                                    <span>1-to-Many</span>
+                                    <span
+                                        className={`w-7 h-4 rounded-full p-0.5 flex items-center transition-colors ${
+                                            remixModeToggle ? "bg-[#0f6896] justify-end" : "bg-[#cbd8e2] justify-start"
+                                        }`}
+                                    >
+                                        <span className="size-3 rounded-full bg-white shadow-xs" />
+                                    </span>
+                                </button>
+                            ) : (
+                                <Link
+                                    to="/dashboard/settings#billing"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[#f6f9fb] border border-[#e2ebf1] text-[#5e7180] hover:border-[#8ce0ff] hover:text-[#162633] transition-colors"
+                                    title="Upgrade to Pro to unlock 1-to-Many Platform Remix"
+                                >
+                                    <LockIcon className="size-3 text-[#7c92a2]" />
+                                    <span>1-to-Many</span>
+                                    <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-[#edf6fb] text-[#0f6896]">
+                                        Pro
+                                    </span>
+                                </Link>
+                            )}
 
                             <button
                                 type="button"
@@ -637,6 +654,7 @@ export default function CreatePost() {
                         report={preflightReport}
                         previousScore={preflightPrevScore}
                         loading={preflightLoading}
+                        locked={!paid}
                         onRunTest={handleRunPreflight}
                         onApplyAndRescore={handleApplyPreflightFix}
                     />
@@ -658,40 +676,65 @@ export default function CreatePost() {
                             />
                         </div>
 
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[#f3f7fa] border border-[#dce6ee] px-4 py-3">
-                            <label className="inline-flex items-start gap-2.5 cursor-pointer select-none">
-                                <input
-                                    type="checkbox"
-                                    checked={isEvergreen}
-                                    onChange={(e) => setIsEvergreen(e.target.checked)}
-                                    className="accent-[#0f6896] mt-0.5 rounded"
-                                />
-                                <span>
-                                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#162633]">
-                                        <Repeat2Icon className="size-3.5 text-[#0f6896]" />
-                                        Evergreen Relay (Auto-Recycle)
+                        {paid ? (
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[#f3f7fa] border border-[#dce6ee] px-4 py-3">
+                                <label className="inline-flex items-start gap-2.5 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={isEvergreen}
+                                        onChange={(e) => setIsEvergreen(e.target.checked)}
+                                        className="accent-[#0f6896] mt-0.5 rounded"
+                                    />
+                                    <span>
+                                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#162633]">
+                                            <Repeat2Icon className="size-3.5 text-[#0f6896]" />
+                                            Evergreen Relay (Auto-Recycle)
+                                        </span>
+                                        <span className="block text-[11px] text-[#5e7180]">
+                                            Automatically rewrite with fresh wording and re-queue after publishing
+                                        </span>
                                     </span>
-                                    <span className="block text-[11px] text-[#5e7180]">
-                                        Automatically rewrite with fresh wording and re-queue after publishing
-                                    </span>
-                                </span>
-                            </label>
-                            {isEvergreen && (
-                                <CustomSelect
-                                    value={String(recycleIntervalDays)}
-                                    onChange={(v) => setRecycleIntervalDays(Number(v))}
-                                    size="sm"
-                                    align="right"
-                                    ariaLabel="Evergreen recycle interval"
-                                    className="w-36 self-start sm:self-center shrink-0"
-                                    options={[
-                                        { value: "7", label: "Every 7 days" },
-                                        { value: "14", label: "Every 14 days" },
-                                        { value: "30", label: "Every 30 days" },
-                                    ]}
-                                />
-                            )}
-                        </div>
+                                </label>
+                                {isEvergreen && (
+                                    <CustomSelect
+                                        value={String(recycleIntervalDays)}
+                                        onChange={(v) => setRecycleIntervalDays(Number(v))}
+                                        size="sm"
+                                        align="right"
+                                        ariaLabel="Evergreen recycle interval"
+                                        className="w-36 self-start sm:self-center shrink-0"
+                                        options={[
+                                            { value: "7", label: "Every 7 days" },
+                                            { value: "14", label: "Every 14 days" },
+                                            { value: "30", label: "Every 30 days" },
+                                        ]}
+                                    />
+                                )}
+                            </div>
+                        ) : (
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[#f6f9fb] border border-[#dce6ee] px-4 py-3">
+                                <div className="flex items-start gap-2.5">
+                                    <LockIcon className="size-3.5 text-[#7c92a2] mt-0.5 shrink-0" />
+                                    <div>
+                                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#162633]">
+                                            Evergreen Relay (Auto-Recycle)
+                                            <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-[#edf6fb] text-[#0f6896]">
+                                                Pro
+                                            </span>
+                                        </span>
+                                        <span className="block text-[11px] text-[#5e7180]">
+                                            Upgrade to Pro to rewrite and re-queue evergreen posts automatically.
+                                        </span>
+                                    </div>
+                                </div>
+                                <Link
+                                    to="/dashboard/settings#billing"
+                                    className="self-start sm:self-center text-xs font-semibold text-[#0f6896] hover:text-[#162633] whitespace-nowrap"
+                                >
+                                    Upgrade
+                                </Link>
+                            </div>
+                        )}
 
                         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center sm:justify-end gap-2.5 pt-3 border-t border-[#e9f0f5]">
                             <button

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
     ActivityIcon,
+    ArrowUpRightIcon,
     BarChart3Icon,
     CalendarDaysIcon,
     LayersIcon,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { SiFacebook, SiInstagram, SiX } from "@icons-pack/react-simple-icons";
 import { useAuth } from "@/context/AuthContext";
+import { getPlanLimits } from "@/config/plans";
 import { api, type ConsistencyStats, type PlatformId, type SocialAccount } from "@/services/api";
 
 function MiniLinkedIn({ className = "size-3.5" }: { className?: string }) {
@@ -259,31 +261,44 @@ export default function DashboardLayout() {
 
             {/* Bottom Credits + User Profile */}
             <div className="p-3.5 border-t border-[#e9f0f5] space-y-3">
-                <div className="rounded-xl bg-[#f3f7fa] border border-[#dce6ee] p-3">
-                    <div className="flex items-center justify-between text-[11px] mb-1.5">
-                        <span className="font-semibold text-[#162633]">AI Credits</span>
-                        <span className="text-[#5e7180] tabular-nums">
-                            {user.ai_credits_used} / {user.ai_credits_limit}
-                        </span>
+                <div className="rounded-xl bg-[#f3f7fa] border border-[#dce6ee] p-3 space-y-2.5">
+                    <div>
+                        <div className="flex items-center justify-between text-[11px] mb-1.5">
+                            <span className="font-semibold text-[#162633]">AI Credits</span>
+                            <span className="text-[#5e7180] tabular-nums">
+                                {user.ai_credits_used} / {user.ai_credits_limit}
+                            </span>
+                        </div>
+                        <div className="h-1.5 bg-[#dce6ee] rounded-full overflow-hidden">
+                            <div
+                                className="h-full bg-[#0f6896] rounded-full transition-all"
+                                style={{ width: `${creditPct}%` }}
+                            />
+                        </div>
+                        <div className="flex items-center justify-between mt-2">
+                            <span className="text-[10px] uppercase tracking-wider font-semibold text-[#0f6896]">
+                                {getPlanLimits(user.plan).shortLabel} plan
+                            </span>
+                            <Link
+                                to="/dashboard/settings#billing"
+                                onClick={() => setMobileOpen(false)}
+                                className="text-[11px] text-[#5e7180] hover:text-[#162633] underline"
+                            >
+                                Manage
+                            </Link>
+                        </div>
                     </div>
-                    <div className="h-1.5 bg-[#dce6ee] rounded-full overflow-hidden">
-                        <div
-                            className="h-full bg-[#0f6896] rounded-full transition-all"
-                            style={{ width: `${creditPct}%` }}
-                        />
-                    </div>
-                    <div className="flex items-center justify-between mt-2">
-                        <span className="text-[10px] uppercase tracking-wider font-semibold text-[#0f6896]">
-                            {user.plan} plan
-                        </span>
+
+                    {user.plan !== "agency" && (
                         <Link
-                            to="/dashboard/settings"
+                            to="/dashboard/settings#billing"
                             onClick={() => setMobileOpen(false)}
-                            className="text-[11px] text-[#5e7180] hover:text-[#162633] underline"
+                            className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-full bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-semibold transition-colors"
                         >
-                            Manage
+                            <span>{user.plan === "starter" ? "Upgrade" : "Upgrade to Studio"}</span>
+                            <ArrowUpRightIcon className="size-3.5 text-[#8ce0ff]" />
                         </Link>
-                    </div>
+                    )}
                 </div>
 
                 <div className="flex items-center gap-2.5 px-1">

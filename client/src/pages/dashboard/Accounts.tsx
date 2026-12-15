@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
     AlertCircleIcon,
+    ArrowUpRightIcon,
     CheckCircle2Icon,
     ChevronDownIcon,
     ExternalLinkIcon,
     KeyRoundIcon,
+    LockIcon,
     PauseIcon,
     PlayIcon,
     PlugIcon,
@@ -14,10 +16,14 @@ import {
     Trash2Icon,
 } from "lucide-react";
 import { PLATFORMS } from "@/config/platforms";
+import { getPlanLimits } from "@/config/plans";
+import { useAuth } from "@/context/AuthContext";
 import { api, type PlatformId, type PublisherCapabilities, type SocialAccount } from "@/services/api";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 
 export default function Accounts() {
+    const { user } = useAuth();
+    const planLimits = getPlanLimits(user?.plan);
     const [searchParams, setSearchParams] = useSearchParams();
     const [accounts, setAccounts] = useState<SocialAccount[]>([]);
     const [capabilities, setCapabilities] = useState<PublisherCapabilities | null>(null);
@@ -142,12 +148,21 @@ export default function Accounts() {
     };
 
     const oauthReady = Boolean(capabilities?.zernioConfigured || capabilities?.directOAuthEnabled);
+    const channelLimitReached =
+        planLimits.maxChannels !== null && accounts.length >= planLimits.maxChannels;
 
     return (
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
-                    <h1 className="buffer-heading text-3xl font-semibold">Social Accounts</h1>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <h1 className="buffer-heading text-3xl font-semibold">Social Accounts</h1>
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#edf6fb] text-[#0f6896] border border-[#cde6f5] tabular-nums">
+                            {planLimits.maxChannels !== null
+                                ? `${accounts.length} / ${planLimits.maxChannels} Free channels`
+                                : "Unlimited channels"}
+                        </span>
+                    </div>
                     <p className="text-sm text-[#5e7180] mt-1">
                         Connect profiles across X/Twitter, LinkedIn, Facebook, and Instagram for unified publishing.
                     </p>
@@ -218,10 +233,29 @@ export default function Accounts() {
                         })}
                     </div>
 
+                    {channelLimitReached && (
+                        <div className="rounded-xl bg-[#f3f7fa] border border-[#cde0ee] p-3.5 space-y-2.5">
+                            <div className="flex items-start gap-2 text-xs text-[#3d4e5c]">
+                                <LockIcon className="size-3.5 text-[#5e7180] shrink-0 mt-0.5" />
+                                <span>
+                                    Starter (Free) allows up to {planLimits.maxChannels} social channels. Upgrade to Pro
+                                    for unlimited channels.
+                                </span>
+                            </div>
+                            <Link
+                                to="/dashboard/settings#billing"
+                                className="w-full inline-flex items-center justify-center gap-1.5 bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-semibold py-2 rounded-full transition-colors"
+                            >
+                                <span>Upgrade to Pro</span>
+                                <ArrowUpRightIcon className="size-3.5 text-[#8ce0ff]" />
+                            </Link>
+                        </div>
+                    )}
+
                     {/* One-click Live OAuth Connect via Zernio */}
                     <button
                         type="button"
-                        disabled={oauthBusy}
+                        disabled={oauthBusy || channelLimitReached}
                         onClick={() => void handleZernioOAuth()}
                         className="w-full inline-flex items-center justify-center gap-2 bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-semibold py-2.5 px-4 rounded-full transition-colors disabled:opacity-50"
                     >
@@ -306,11 +340,15 @@ export default function Accounts() {
 
                     <button
                         type="submit"
-                        disabled={connecting}
+                        disabled={connecting || channelLimitReached}
                         className="w-full inline-flex items-center justify-center gap-1.5 bg-[#8ce0ff] hover:bg-[#64d2ff] text-[#162633] text-sm font-semibold py-2.5 rounded-full disabled:opacity-50"
                     >
                         <PlusIcon className="size-4" />
-                        {connecting ? "Connecting..." : "Connect Account"}
+                        {channelLimitReached
+                            ? "Free Channel Limit Reached"
+                            : connecting
+                              ? "Connecting..."
+                              : "Connect Account"}
                     </button>
 
                     <p className="text-[11px] text-[#5e7180] leading-relaxed">

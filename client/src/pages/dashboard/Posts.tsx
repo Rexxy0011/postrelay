@@ -9,16 +9,19 @@ import {
     PlusIcon,
     ClockIcon,
     AlertTriangleIcon,
+    ArrowUpRightIcon,
     CheckCircle2Icon,
     ChevronLeftIcon,
     ChevronRightIcon,
     Edit3Icon,
+    LockIcon,
     Repeat2Icon,
     SparklesIcon,
     XIcon,
 } from "lucide-react";
 import { api, type CalendarGap, type PostItem } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
+import { isPaidPlan } from "@/config/plans";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 
 const STATUS_TABS = ["all", "scheduled", "published", "draft", "failed"] as const;
@@ -31,7 +34,8 @@ const STATUS_BADGE: Record<string, string> = {
 };
 
 export default function Posts() {
-    const { setUser } = useAuth();
+    const { user, setUser } = useAuth();
+    const paid = isPaidPlan(user?.plan);
     const [searchParams, setSearchParams] = useSearchParams();
     const activeChannel = searchParams.get("channel") || "all";
     const [posts, setPosts] = useState<PostItem[]>([]);
@@ -340,35 +344,65 @@ export default function Posts() {
 
             {/* Calendar Gap Autopilot Strip */}
             {gaps.length > 0 && (
-                <div className="rounded-2xl bg-linear-to-r from-[#edfaff] to-[#fbfdfe] border border-[#c7ecfc] px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div className="flex items-start gap-2.5">
-                        <span className="size-8 rounded-xl bg-[#8ce0ff] text-[#162633] flex items-center justify-center shrink-0">
-                            <SparklesIcon className="size-4" />
-                        </span>
-                        <div>
-                            <div className="text-xs font-semibold text-[#162633]">
-                                Calendar Gap Autopilot · {gaps.length} quiet day{gaps.length === 1 ? "" : "s"} in the next 7 days
+                paid ? (
+                    <div className="rounded-2xl bg-linear-to-r from-[#edfaff] to-[#fbfdfe] border border-[#c7ecfc] px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                            <span className="size-8 rounded-xl bg-[#8ce0ff] text-[#162633] flex items-center justify-center shrink-0">
+                                <SparklesIcon className="size-4" />
+                            </span>
+                            <div>
+                                <div className="text-xs font-semibold text-[#162633]">
+                                    Calendar Gap Autopilot · {gaps.length} quiet day{gaps.length === 1 ? "" : "s"} in the next 7 days
+                                </div>
+                                <p className="text-[11px] text-[#5e7180]">
+                                    Auto-draft an on-brand post from your Brand Voice DNA for any open date in one click.
+                                </p>
                             </div>
-                            <p className="text-[11px] text-[#5e7180]">
-                                Auto-draft an on-brand post from your Brand Voice DNA for any open date in one click.
-                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {gaps.slice(0, 3).map((gap) => (
+                                <button
+                                    key={gap.dateKey}
+                                    type="button"
+                                    disabled={fillingGapKey !== null}
+                                    onClick={() => void handleFillGap(gap)}
+                                    className="inline-flex items-center gap-1 text-xs font-medium bg-[#fbfdfe] hover:bg-[#8ce0ff] text-[#162633] border border-[#cde6f5] px-3 py-1.5 rounded-full transition-colors disabled:opacity-50"
+                                >
+                                    <PlusIcon className="size-3 text-[#0f6896]" />
+                                    {fillingGapKey === gap.dateKey ? "Drafting..." : `Fill ${gap.label}`}
+                                </button>
+                            ))}
                         </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        {gaps.slice(0, 3).map((gap) => (
-                            <button
-                                key={gap.dateKey}
-                                type="button"
-                                disabled={fillingGapKey !== null}
-                                onClick={() => void handleFillGap(gap)}
-                                className="inline-flex items-center gap-1 text-xs font-medium bg-[#fbfdfe] hover:bg-[#8ce0ff] text-[#162633] border border-[#cde6f5] px-3 py-1.5 rounded-full transition-colors disabled:opacity-50"
-                            >
-                                <PlusIcon className="size-3 text-[#0f6896]" />
-                                {fillingGapKey === gap.dateKey ? "Drafting..." : `Fill ${gap.label}`}
-                            </button>
-                        ))}
+                ) : (
+                    <div className="rounded-2xl bg-[#fbfdfe] border border-[#dce6ee] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                            <span className="size-8 rounded-xl bg-[#f3f7fa] border border-[#dce6ee] text-[#5e7180] flex items-center justify-center shrink-0">
+                                <LockIcon className="size-4" />
+                            </span>
+                            <div>
+                                <div className="flex items-center gap-2 text-xs font-semibold text-[#162633]">
+                                    <span>
+                                        Calendar Gap Autopilot · {gaps.length} quiet day{gaps.length === 1 ? "" : "s"} detected
+                                    </span>
+                                    <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-[#edf6fb] text-[#0f6896]">
+                                        Pro
+                                    </span>
+                                </div>
+                                <p className="text-[11px] text-[#5e7180]">
+                                    Upgrade to Pro to auto-fill quiet calendar days with Brand Voice DNA drafts.
+                                </p>
+                            </div>
+                        </div>
+                        <Link
+                            to="/dashboard/settings#billing"
+                            className="inline-flex items-center justify-center gap-1 text-xs font-semibold bg-[#162633] hover:bg-[#0f6896] text-white px-3.5 py-2 rounded-full transition-colors whitespace-nowrap shrink-0"
+                        >
+                            <span>Upgrade to Pro</span>
+                            <ArrowUpRightIcon className="size-3.5 text-[#8ce0ff]" />
+                        </Link>
                     </div>
-                </div>
+                )
             )}
 
             {view === "list" ? (
@@ -478,15 +512,25 @@ export default function Posts() {
                                                     </>
                                                 )}
                                                 {post.status === "published" && (
-                                                    <button
-                                                        type="button"
-                                                        disabled={busyId === post.id}
-                                                        onClick={() => void handleRecycle(post.id)}
-                                                        className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#edf6fb] hover:bg-[#8ce0ff] text-[#0f6896] hover:text-[#162633] disabled:opacity-50 transition-colors"
-                                                    >
-                                                        <Repeat2Icon className="size-3" />
-                                                        {busyId === post.id ? "Refreshing..." : "Refresh & Re-queue"}
-                                                    </button>
+                                                    paid ? (
+                                                        <button
+                                                            type="button"
+                                                            disabled={busyId === post.id}
+                                                            onClick={() => void handleRecycle(post.id)}
+                                                            className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#edf6fb] hover:bg-[#8ce0ff] text-[#0f6896] hover:text-[#162633] disabled:opacity-50 transition-colors"
+                                                        >
+                                                            <Repeat2Icon className="size-3" />
+                                                            {busyId === post.id ? "Refreshing..." : "Refresh & Re-queue"}
+                                                        </button>
+                                                    ) : (
+                                                        <Link
+                                                            to="/dashboard/settings#billing"
+                                                            className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[#f3f7fa] border border-[#dce6ee] text-[#5e7180] hover:text-[#162633]"
+                                                        >
+                                                            <LockIcon className="size-3" />
+                                                            Evergreen Relay (Pro)
+                                                        </Link>
+                                                    )
                                                 )}
                                                 <button
                                                     type="button"

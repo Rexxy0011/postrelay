@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import {
     AlertTriangleIcon,
     ArrowUpRightIcon,
     CheckIcon,
     ChevronDownIcon,
+    LockIcon,
     RefreshCwIcon,
     SparklesIcon,
     TrendingUpIcon,
@@ -16,6 +18,7 @@ interface AudienceFocusGroupProps {
     report: AudiencePreflightReport | null;
     previousScore: number | null;
     loading: boolean;
+    locked?: boolean;
     onRunTest: (overrideContent?: string) => Promise<void>;
     onApplyAndRescore: (improvedDraft: string) => Promise<void>;
 }
@@ -67,10 +70,54 @@ export function AudienceFocusGroup({
     report,
     previousScore,
     loading,
+    locked = false,
     onRunTest,
     onApplyAndRescore,
 }: AudienceFocusGroupProps) {
     const [showRewrite, setShowRewrite] = useState(false);
+
+    if (locked) {
+        return (
+            <div className="bg-[#fbfdfe] rounded-2xl border border-[#d9e4ec] overflow-hidden">
+                <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center -space-x-2 shrink-0 opacity-65">
+                            {PREVIEW_PERSONAS.map((p) => (
+                                <img
+                                    key={p.name}
+                                    src={p.avatar}
+                                    alt={p.name}
+                                    className="size-7 rounded-full object-cover ring-2 ring-white grayscale"
+                                />
+                            ))}
+                        </div>
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                                <span className="text-sm font-semibold text-[#162633]">
+                                    Audience Focus Group
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#f3f7fa] border border-[#dce6ee] text-[#5e7180]">
+                                    <LockIcon className="size-2.5" />
+                                    Pro
+                                </span>
+                            </div>
+                            <p className="text-xs text-[#5e7180]">
+                                Upgrade to Pro to score drafts with 4 reader personas before publishing.
+                            </p>
+                        </div>
+                    </div>
+
+                    <Link
+                        to="/dashboard/settings#billing"
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                    >
+                        <span>Upgrade to Pro</span>
+                        <ArrowUpRightIcon className="size-3.5 text-[#8ce0ff]" />
+                    </Link>
+                </div>
+            </div>
+        );
+    }
 
     const hasDraft = content.trim().length >= 10;
     const tone = scoreTone(report?.overallScore ?? 0);

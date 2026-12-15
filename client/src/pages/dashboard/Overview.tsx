@@ -2,16 +2,21 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
     ArrowRightIcon,
+    ArrowUpRightIcon,
     CalendarClockIcon,
     CheckCircle2Icon,
     CheckIcon,
     ClockIcon,
+    LayersIcon,
     LightbulbIcon,
+    LockIcon,
     MinusIcon,
     PlusIcon,
     RefreshCwIcon,
+    Repeat2Icon,
     SendIcon,
     SparklesIcon,
+    UsersIcon,
     XIcon,
 } from "lucide-react";
 import { SiFacebook, SiInstagram, SiX } from "@icons-pack/react-simple-icons";
@@ -24,6 +29,7 @@ import {
     type SocialAccount,
 } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
+import { getPlanLimits, isPaidPlan, type PlanTier } from "@/config/plans";
 import { PlatformBadge } from "@/components/ui/PlatformBadge";
 
 function MiniLinkedIn({ className = "size-3.5" }: { className?: string }) {
@@ -51,9 +57,58 @@ function timeAgo(iso: string): string {
     return `${Math.floor(hours / 24)}d ago`;
 }
 
-function normalizeSubscribedPlan(raw: string | null | undefined): "pro" | "agency" | null {
+interface PlanChangeNotice {
+    type: "upgrade" | "downgrade";
+    fromPlan?: PlanTier;
+    toPlan: PlanTier;
+}
+
+function normalizePlanTier(raw: string | null | undefined): PlanTier | null {
+    if (raw === "starter") return "starter";
     if (raw === "pro") return "pro";
     if (raw === "agency" || raw === "studio") return "agency";
+    return null;
+}
+
+function readInitialPlanChange(
+    state: unknown,
+    searchParams: URLSearchParams
+): PlanChangeNotice | null {
+    const stateChange = (state as { planChange?: PlanChangeNotice; subscribedPlan?: string } | null);
+    if (stateChange?.planChange) return stateChange.planChange;
+    const legacyStatePlan = normalizePlanTier(stateChange?.subscribedPlan);
+    if (legacyStatePlan && legacyStatePlan !== "starter") {
+        return { type: "upgrade", toPlan: legacyStatePlan };
+    }
+
+    const changeType = searchParams.get("plan_changed");
+    const queryPlan = normalizePlanTier(searchParams.get("plan"));
+    if ((changeType === "upgrade" || changeType === "downgrade") && queryPlan) {
+        return { type: changeType, toPlan: queryPlan };
+    }
+
+    const legacySubscribed = normalizePlanTier(searchParams.get("subscribed"));
+    if (legacySubscribed && legacySubscribed !== "starter") {
+        return { type: "upgrade", toPlan: legacySubscribed };
+    }
+
+    try {
+        const stored = sessionStorage.getItem("postrelay_plan_change");
+        if (stored) {
+            const parsed = JSON.parse(stored) as Partial<PlanChangeNotice>;
+            const plan = normalizePlanTier(parsed.toPlan);
+            if ((parsed.type === "upgrade" || parsed.type === "downgrade") && plan) {
+                return { type: parsed.type, fromPlan: normalizePlanTier(parsed.fromPlan) || undefined, toPlan: plan };
+            }
+        }
+    } catch {
+        // ignore malformed storage
+    }
+
+    const legacyStored = normalizePlanTier(sessionStorage.getItem("postrelay_just_subscribed"));
+    if (legacyStored && legacyStored !== "starter") {
+        return { type: "upgrade", toPlan: legacyStored };
+    }
     return null;
 }
 
@@ -62,16 +117,9 @@ export default function Overview() {
     const location = useLocation();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
-    const [subscribedBanner, setSubscribedBanner] = useState<"pro" | "agency" | null>(() => {
-        const statePlan = (location.state as { subscribedPlan?: string } | null)?.subscribedPlan;
-        const queryPlan = searchParams.get("subscribed");
-        const storedPlan = sessionStorage.getItem("postrelay_just_subscribed");
-        return (
-            normalizeSubscribedPlan(statePlan) ||
-            normalizeSubscribedPlan(queryPlan) ||
-            normalizeSubscribedPlan(storedPlan)
-        );
-    });
+    const [planBanner, setPlanBanner] = useState<PlanChangeNotice | null>(() =>
+        readInitialPlanChange(location.state, searchParams)
+    );
 
     const [data, setData] = useState<DashboardStatsResponse | null>(null);
     const [activities, setActivities] = useState<ActivityItem[]>([]);
@@ -104,10 +152,13 @@ export default function Overview() {
     };
 
     useEffect(() => {
+        if (sessionStorage.getItem("postrelay_plan_change")) {
+            sessionStorage.removeItem("postrelay_plan_change");
+        }
         if (sessionStorage.getItem("postrelay_just_subscribed")) {
             sessionStorage.removeItem("postrelay_just_subscribed");
         }
-        if (searchParams.has("subscribed")) {
+        if (searchParams.has("subscribed") || searchParams.has("plan_changed") || searchParams.has("plan")) {
             setSearchParams({}, { replace: true });
         }
     }, [searchParams, setSearchParams]);
@@ -200,17 +251,19 @@ export default function Overview() {
         month: "long",
         day: "numeric",
     });
+    const planLimits = getPlanLimits(user?.plan);
+    const paid = isPaidPlan(user?.plan);
 
     return (
         <div className="space-y-6 pb-4">
-            {/* Newly Subscribed Plan Benefits Welcome Banner */}
-            {subscribedBanner && (
+            {/* Plan Upgrade / Downgrade Confirmation Banner */}
+            {planBanner && planBanner.type === "upgrade" && planBanner.toPlan !== "starter" && (
                 <div className="rounded-2xl bg-[#162633] text-white p-5 sm:p-6 shadow-[0_20px_50px_-24px_rgba(22,38,51,0.45)] ring-1 ring-[#8ce0ff]/25 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="space-y-2.5 min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#8ce0ff]/15 text-[#8ce0ff]">
                                 <SparklesIcon className="size-3" />
-                                PostRelay {subscribedBanner === "agency" ? "Studio" : "Pro"} Active
+                                PostRelay {planBanner.toPlan === "agency" ? "Studio" : "Pro"} Active
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] text-[#9bb3c5]">
                                 <CheckCircle2Icon className="size-3.5 text-emerald-400" />
@@ -218,16 +271,18 @@ export default function Overview() {
                             </span>
                         </div>
                         <div className="text-base sm:text-lg font-semibold">
-                            Your {subscribedBanner === "agency" ? "Studio" : "Pro"} benefits are unlocked and ready to use.
+                            Your {planBanner.toPlan === "agency" ? "Studio" : "Pro"} features are unlocked and ready to use.
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                            {(subscribedBanner === "agency"
+                            {(planBanner.toPlan === "agency"
                                 ? [
                                       "Unlimited channels",
                                       "2,000 AI credits/mo",
                                       "Audience Pre-Flight",
+                                      "1-to-Many Platform Remix",
+                                      "Calendar Gap Autopilot",
+                                      "Evergreen Relay",
                                       "5 team seats",
-                                      "Client Brand Voice DNA",
                                       "Priority publishing queue",
                                   ]
                                 : [
@@ -260,9 +315,100 @@ export default function Overview() {
                         </Link>
                         <button
                             type="button"
-                            onClick={() => setSubscribedBanner(null)}
+                            onClick={() => setPlanBanner(null)}
                             className="p-2 rounded-full text-[#9bb3c5] hover:text-white hover:bg-white/10 transition-colors"
-                            aria-label="Dismiss welcome banner"
+                            aria-label="Dismiss plan notice"
+                        >
+                            <XIcon className="size-4" />
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {planBanner && planBanner.type === "downgrade" && (
+                <div className="rounded-2xl bg-[#fbfdfe] border border-[#cde0ee] p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="space-y-3 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#162633] text-white">
+                                {planBanner.toPlan === "starter" ? "Starter Free Tier Active" : "Pro Plan Active"}
+                            </span>
+                            <span className="text-[11px] text-[#5e7180]">
+                                No refunds apply for the previous billing period
+                            </span>
+                        </div>
+                        <div className="text-base sm:text-lg font-semibold text-[#162633]">
+                            {planBanner.toPlan === "starter"
+                                ? "Switched to Starter (Free). Paid features have been deactivated."
+                                : "Downgraded to Pro. Studio-only features have been deactivated."}
+                        </div>
+                        <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-semibold text-[#5e7180] mr-1">Turned off:</span>
+                                {(planBanner.toPlan === "starter"
+                                    ? [
+                                          "Audience Pre-Flight",
+                                          "1-to-Many Platform Remix",
+                                          "Calendar Gap Autopilot",
+                                          "Evergreen Relay",
+                                          "Unlimited channels & rules",
+                                      ]
+                                    : [
+                                          "5 team seats",
+                                          "Client Brand Voice DNA",
+                                          "Priority publishing queue",
+                                          "2,000 AI credits/mo",
+                                      ]
+                                ).map((removed) => (
+                                    <span
+                                        key={removed}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#f3f7fa] border border-[#dce6ee] text-[11px] font-medium text-[#5e7180]"
+                                    >
+                                        <LockIcon className="size-3 text-[#7c92a2]" />
+                                        {removed}
+                                    </span>
+                                ))}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-semibold text-[#162633] mr-1">Active limits:</span>
+                                {(planBanner.toPlan === "starter"
+                                    ? [
+                                          "3 social channels",
+                                          "15 scheduled posts/mo",
+                                          "25 AI credits/mo",
+                                          "1 Auto-Engage rule",
+                                      ]
+                                    : [
+                                          "Unlimited channels",
+                                          "200 AI credits/mo",
+                                          "Audience Pre-Flight",
+                                          "1-to-Many Remix & Gap Autopilot",
+                                      ]
+                                ).map((activeItem) => (
+                                    <span
+                                        key={activeItem}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#edf6fb] border border-[#cde6f5] text-[11px] font-medium text-[#0f6896]"
+                                    >
+                                        <CheckIcon className="size-3" />
+                                        {activeItem}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                        <Link
+                            to="/dashboard/settings#billing"
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-semibold transition-colors"
+                        >
+                            <span>Upgrade</span>
+                            <ArrowUpRightIcon className="size-3.5 text-[#8ce0ff]" />
+                        </Link>
+                        <button
+                            type="button"
+                            onClick={() => setPlanBanner(null)}
+                            className="p-2 rounded-full text-[#5e7180] hover:text-[#162633] hover:bg-[#f3f7fa] transition-colors"
+                            aria-label="Dismiss plan notice"
                         >
                             <XIcon className="size-4" />
                         </button>
@@ -301,8 +447,81 @@ export default function Overview() {
 
             {/* Asymmetric 8 / 4 Command Center Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                {/* LEFT MAIN STAGE (8 cols): Weekly Rhythm + Queue + Quick Idea Capture */}
+                {/* LEFT MAIN STAGE (8 cols): Active Paid Toolkit (Pro/Studio only) + Weekly Rhythm + Queue + Quick Capture */}
                 <div className="lg:col-span-8 space-y-6">
+                    {/* Active Pro / Studio Features Strip (shown only on paid tiers; removed on Starter Free) */}
+                    {paid && (
+                        <div className="bg-[#fbfdfe] rounded-2xl border border-[#cde0ee] p-5 space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#162633] text-[#8ce0ff]">
+                                        <SparklesIcon className="size-3" />
+                                        {planLimits.shortLabel} Toolkit
+                                    </span>
+                                    {planLimits.hasStudioTeam && (
+                                        <span className="text-[11px] font-medium text-[#0f6896]">
+                                            5 team seats · Priority queue
+                                        </span>
+                                    )}
+                                </div>
+                                <Link
+                                    to="/dashboard/settings#billing"
+                                    className="text-xs font-medium text-[#5e7180] hover:text-[#162633]"
+                                >
+                                    Manage plan
+                                </Link>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                {[
+                                    {
+                                        title: "Audience Pre-Flight",
+                                        desc: "Score drafts against 4 reader personas before posting",
+                                        to: "/dashboard/create",
+                                        icon: UsersIcon,
+                                    },
+                                    {
+                                        title: "1-to-Many Platform Remix",
+                                        desc: "Turn one idea into native drafts for each channel",
+                                        to: "/dashboard/create",
+                                        icon: LayersIcon,
+                                    },
+                                    {
+                                        title: "Calendar Gap Autopilot",
+                                        desc: "Auto-draft and fill open days on your schedule",
+                                        to: "/dashboard/posts",
+                                        icon: SparklesIcon,
+                                    },
+                                    {
+                                        title: "Evergreen Relay",
+                                        desc: "Rewrite and recycle top posts automatically",
+                                        to: "/dashboard/create",
+                                        icon: Repeat2Icon,
+                                    },
+                                ].map((tool) => (
+                                    <Link
+                                        key={tool.title}
+                                        to={tool.to}
+                                        className="group rounded-xl border border-[#e3ecf2] bg-[#f6f9fb] hover:bg-white hover:border-[#8ce0ff] p-3.5 flex items-start gap-3 transition-all"
+                                    >
+                                        <span className="size-8 rounded-lg bg-[#162633] text-[#8ce0ff] flex items-center justify-center shrink-0">
+                                            <tool.icon className="size-4" />
+                                        </span>
+                                        <div className="min-w-0 flex-1">
+                                            <div className="text-xs font-semibold text-[#162633] group-hover:text-[#0f6896] flex items-center justify-between gap-1">
+                                                <span className="truncate">{tool.title}</span>
+                                                <ArrowRightIcon className="size-3 shrink-0 text-[#7c92a2] group-hover:text-[#0f6896] transition-transform group-hover:translate-x-0.5" />
+                                            </div>
+                                            <p className="text-[11px] text-[#5e7180] mt-0.5 leading-snug">
+                                                {tool.desc}
+                                            </p>
+                                        </div>
+                                    </Link>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
                     {/* 1. Weekly Publishing Rhythm Card */}
                     {consistency && (
                         <div className="bg-[#fbfdfe] rounded-2xl border border-[#dce6ee] p-5 sm:p-6 space-y-5">
@@ -469,7 +688,9 @@ export default function Overview() {
                                 <CalendarClockIcon className="size-6 text-[#5e7180] mx-auto mb-2.5" />
                                 <p className="text-sm font-medium text-[#162633]">Nothing queued right now</p>
                                 <p className="text-xs text-[#5e7180] mt-1">
-                                    Draft a post or use Calendar Gap Autopilot to fill open days this week.
+                                    {paid
+                                        ? "Draft a post or use Calendar Gap Autopilot to fill open days this week."
+                                        : "Draft and schedule a post to build your weekly publishing rhythm."}
                                 </p>
                                 <Link
                                     to="/dashboard/create"
@@ -554,22 +775,42 @@ export default function Overview() {
                             <span className="text-xs font-semibold uppercase tracking-wider text-[#5e7180]">
                                 Workspace snapshot
                             </span>
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#3d4e5c]">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0f6896]">
                                 <span className="size-1.5 rounded-full bg-emerald-500" />
-                                Active
+                                {planLimits.shortLabel}
                             </span>
                         </div>
 
                         <div className="grid grid-cols-2 divide-x divide-y divide-[#edf2f7]">
                             {[
-                                { label: "Queued", value: stats?.scheduled ?? 0, to: "/dashboard/posts" },
+                                {
+                                    label: "Queued",
+                                    value: String(stats?.scheduled ?? 0),
+                                    sub: planLimits.maxScheduledPostsPerMonth
+                                        ? `of ${planLimits.maxScheduledPostsPerMonth}/mo`
+                                        : null,
+                                    to: "/dashboard/posts",
+                                },
                                 {
                                     label: "Published",
-                                    value: stats?.published ?? 0,
+                                    value: String(stats?.published ?? 0),
+                                    sub: null,
                                     to: "/dashboard/posts?status=published",
                                 },
-                                { label: "Ideas", value: stats?.totalIdeas ?? ideas.length, to: "/dashboard/ideas" },
-                                { label: "Auto-Rules", value: stats?.activeRules ?? 0, to: "/dashboard/ai-studio" },
+                                {
+                                    label: "Ideas",
+                                    value: String(stats?.totalIdeas ?? ideas.length),
+                                    sub: null,
+                                    to: "/dashboard/ideas",
+                                },
+                                {
+                                    label: "Auto-Rules",
+                                    value: String(stats?.activeRules ?? 0),
+                                    sub: planLimits.maxAutoEngageRules
+                                        ? `of ${planLimits.maxAutoEngageRules} max`
+                                        : null,
+                                    to: "/dashboard/ai-studio",
+                                },
                             ].map((m) => (
                                 <Link
                                     key={m.label}
@@ -577,7 +818,10 @@ export default function Overview() {
                                     className="p-4 hover:bg-[#f6f9fb] transition-colors block"
                                 >
                                     <div className="text-xs text-[#5e7180]">{m.label}</div>
-                                    <div className="text-2xl font-bold text-[#162633] tabular-nums mt-1">{m.value}</div>
+                                    <div className="flex items-baseline gap-1.5 mt-1">
+                                        <span className="text-2xl font-bold text-[#162633] tabular-nums">{m.value}</span>
+                                        {m.sub && <span className="text-[11px] text-[#7c92a2]">{m.sub}</span>}
+                                    </div>
                                 </Link>
                             ))}
                         </div>
@@ -585,7 +829,14 @@ export default function Overview() {
                         {/* Connected Channels Mini Health List */}
                         <div className="p-5 border-t border-[#e9f0f5] space-y-3">
                             <div className="flex items-center justify-between text-xs">
-                                <span className="font-semibold text-[#162633]">Connected channels</span>
+                                <span className="font-semibold text-[#162633]">
+                                    Connected channels{" "}
+                                    {planLimits.maxChannels && (
+                                        <span className="font-normal text-[#7c92a2] tabular-nums">
+                                            ({accounts.length}/{planLimits.maxChannels})
+                                        </span>
+                                    )}
+                                </span>
                                 <Link to="/dashboard/accounts" className="text-[#0f6896] font-medium hover:underline">
                                     Manage
                                 </Link>
@@ -619,6 +870,21 @@ export default function Overview() {
                                 </Link>
                             )}
                         </div>
+
+                        {!paid && (
+                            <div className="px-5 py-3.5 bg-[#f3f7fa] border-t border-[#e2ebf1] flex items-center justify-between gap-2">
+                                <span className="text-[11px] text-[#5e7180]">
+                                    Pro tools locked on Starter Free
+                                </span>
+                                <Link
+                                    to="/dashboard/settings#billing"
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0f6896] hover:text-[#162633] whitespace-nowrap"
+                                >
+                                    <span>Upgrade</span>
+                                    <ArrowUpRightIcon className="size-3" />
+                                </Link>
+                            </div>
+                        )}
                     </div>
 
                     {/* Recent Activity Timeline */}
