@@ -19,7 +19,7 @@ import { PLATFORMS } from "@/config/platforms";
 import { getPlanLimits } from "@/config/plans";
 import { useAuth } from "@/context/AuthContext";
 import { api, type PlatformId, type PublisherCapabilities, type SocialAccount } from "@/services/api";
-import { PlatformBadge } from "@/components/ui/PlatformBadge";
+import { PlatformBadge, PlatformIconTile } from "@/components/ui/PlatformBadge";
 
 export default function Accounts() {
     const { user } = useAuth();
@@ -195,20 +195,19 @@ export default function Accounts() {
 
                     <div className="grid grid-cols-2 gap-2">
                         {PLATFORMS.map((p) => {
-                            const Icon = p.icon;
                             const active = platform === p.id;
                             return (
                                 <button
                                     key={p.id}
                                     type="button"
                                     onClick={() => setPlatform(p.id as PlatformId)}
-                                    className={`flex items-center gap-2 p-3 rounded-xl border text-left text-xs font-medium transition-all ${
+                                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left text-xs font-medium transition-all ${
                                         active
                                             ? "border-[#0f6896] bg-[#edfaff] text-[#0f6896]"
                                             : "border-[#d9e4ec] text-[#3d4e5c] hover:border-[#8eb0c7]"
                                     }`}
                                 >
-                                    <Icon className="size-4 shrink-0" />
+                                    <PlatformIconTile platform={p.id} size="sm" />
                                     <span>{p.name.split(" /")[0]}</span>
                                 </button>
                             );

@@ -24,7 +24,7 @@ import { PLATFORMS } from "@/config/platforms";
 import { isPaidPlan } from "@/config/plans";
 import { api, type AudiencePreflightReport, type PlatformId, type SocialAccount } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
-import { PlatformBadge } from "@/components/ui/PlatformBadge";
+import { PlatformBadge, PlatformIconTile } from "@/components/ui/PlatformBadge";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { AudienceFocusGroup } from "@/components/dashboard/AudienceFocusGroup";
 
@@ -567,7 +567,6 @@ export default function CreatePost() {
                                 const id = p.id as PlatformId;
                                 const active = selectedPlatforms.includes(id);
                                 const isConnected = connectedSet.has(id);
-                                const Icon = p.icon;
                                 return (
                                     <button
                                         key={p.id}
@@ -580,7 +579,7 @@ export default function CreatePost() {
                                         }`}
                                     >
                                         <div className="flex items-center justify-between mb-1.5">
-                                            <Icon className="size-4 text-[#162633]" />
+                                            <PlatformIconTile platform={id} size="sm" />
                                             {active && (
                                                 <span className="size-4 rounded-full bg-[#162633] text-[#8ce0ff] flex items-center justify-center">
                                                     <CheckIcon className="size-2.5" />
