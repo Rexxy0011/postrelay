@@ -1,15 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
-    AlertTriangleIcon,
     ArrowUpRightIcon,
     CheckIcon,
     ChevronDownIcon,
     LockIcon,
     RefreshCwIcon,
     SparklesIcon,
-    TrendingUpIcon,
-    UsersIcon,
 } from "lucide-react";
 import type { AudiencePersonaFeedback, AudiencePreflightReport } from "@/services/api";
 
@@ -30,39 +27,20 @@ const PREVIEW_PERSONAS = [
     { name: "Daniel Brooks", role: "Industry Peer", avatar: "/avatars/avatar-4.jpg" },
 ];
 
-function scoreTone(score: number) {
-    if (score >= 82) {
-        return {
-            stroke: "#116b52",
-            text: "text-[#116b52]",
-            bg: "bg-[#d4f7ea]",
-            bar: "bg-[#116b52]",
-        };
-    }
-    if (score >= 65) {
-        return {
-            stroke: "#0f6896",
-            text: "text-[#0f6896]",
-            bg: "bg-[#edf6fb]",
-            bar: "bg-[#0f6896]",
-        };
-    }
-    return {
-        stroke: "#b45309",
-        text: "text-amber-700",
-        bg: "bg-amber-50",
-        bar: "bg-amber-500",
-    };
-}
-
-function decisionPill(decision: AudiencePersonaFeedback["decision"]) {
+function decisionMeta(decision: AudiencePersonaFeedback["decision"]) {
     if (decision === "engage") {
-        return { label: "Would engage", cls: "bg-[#d4f7ea] text-[#116b52]" };
+        return { label: "Would engage", dot: "bg-[#0d8a64]", text: "text-[#0d7354]" };
     }
     if (decision === "read") {
-        return { label: "Would read", cls: "bg-[#edf6fb] text-[#0f6896]" };
+        return { label: "Would read", dot: "bg-[#0f6896]", text: "text-[#0f6896]" };
     }
-    return { label: "Scrolled past", cls: "bg-rose-50 text-rose-700 border border-rose-200/80" };
+    return { label: "Scrolled past", dot: "bg-[#d1435b]", text: "text-[#b8324a]" };
+}
+
+function metricMeterColor(value: number) {
+    if (value >= 80) return "bg-[#162633]";
+    if (value >= 65) return "bg-[#0f6896]";
+    return "bg-[#b45309]";
 }
 
 export function AudienceFocusGroup({
@@ -78,127 +56,94 @@ export function AudienceFocusGroup({
 
     if (locked) {
         return (
-            <div className="bg-[#fbfdfe] rounded-2xl border border-[#d9e4ec] overflow-hidden">
-                <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                        <div className="flex items-center -space-x-2 shrink-0 opacity-65">
-                            {PREVIEW_PERSONAS.map((p) => (
-                                <img
-                                    key={p.name}
-                                    src={p.avatar}
-                                    alt={p.name}
-                                    className="size-7 rounded-full object-cover ring-2 ring-white grayscale"
-                                />
-                            ))}
-                        </div>
-                        <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                                <span className="text-sm font-semibold text-[#162633]">
-                                    Audience Focus Group
-                                </span>
-                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#f3f7fa] border border-[#dce6ee] text-[#5e7180]">
-                                    <LockIcon className="size-2.5" />
-                                    Pro
-                                </span>
-                            </div>
-                            <p className="text-xs text-[#5e7180]">
-                                Upgrade to Pro to score drafts with 4 reader personas before publishing.
-                            </p>
-                        </div>
+            <div className="bg-white rounded-2xl border border-[#dce6ee] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-[#162633]">Audience Focus Group</span>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#f2f6f9] text-[#5e7180]">
+                            <LockIcon className="size-2.5" />
+                            Pro
+                        </span>
                     </div>
-
-                    <Link
-                        to="/dashboard/settings#billing"
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                    >
-                        <span>Upgrade to Pro</span>
-                        <ArrowUpRightIcon className="size-3.5 text-[#8ce0ff]" />
-                    </Link>
+                    <p className="text-xs text-[#647888]">
+                        Score drafts with 4 reader personas before publishing.
+                    </p>
                 </div>
+
+                <Link
+                    to="/dashboard/settings#billing"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+                >
+                    <span>Upgrade to Pro</span>
+                    <ArrowUpRightIcon className="size-3.5 text-[#8ce0ff]" />
+                </Link>
             </div>
         );
     }
 
     const hasDraft = content.trim().length >= 10;
-    const tone = scoreTone(report?.overallScore ?? 0);
-    const radius = 34;
-    const circumference = 2 * Math.PI * radius;
-    const dashOffset = report ? circumference - (report.overallScore / 100) * circumference : circumference;
-    const delta =
-        report && previousScore !== null ? report.overallScore - previousScore : null;
+    const delta = report && previousScore !== null ? report.overallScore - previousScore : null;
 
     return (
-        <div className="bg-white rounded-2xl border border-[#cde5f4] shadow-[0_14px_38px_-22px_rgba(15,104,150,0.22)] overflow-hidden">
-            {/* Header Bar */}
-            <div className="px-5 py-4 bg-gradient-to-r from-[#f4fafd] via-[#fbfdfe] to-[#f4fafd] border-b border-[#e3eef5] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex items-center -space-x-2 shrink-0">
-                        {PREVIEW_PERSONAS.map((p) => (
-                            <img
-                                key={p.name}
-                                src={p.avatar}
-                                alt={p.name}
-                                className="size-7 rounded-full object-cover ring-2 ring-white"
-                            />
-                        ))}
-                    </div>
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-[#162633]">
-                                Audience Focus Group
-                            </span>
-                            <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#edf6fb] text-[#0f6896]">
-                                Pre-Flight
-                            </span>
-                        </div>
-                        <p className="text-xs text-[#5e7180] truncate">
-                            Test your draft against 4 real reader personas before publishing.
-                        </p>
-                    </div>
+        <div className="bg-white rounded-2xl border border-[#dce6ee] overflow-hidden">
+            {/* Editorial Header */}
+            <div className="px-5 sm:px-6 py-4 border-b border-[#e8eff4] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                    <h3 className="text-sm font-semibold text-[#162633] tracking-tight">
+                        Audience Focus Group
+                    </h3>
+                    <p className="text-xs text-[#647888]">
+                        Pre-flight reader review across 4 personas before publishing.
+                    </p>
                 </div>
 
                 <button
                     type="button"
                     disabled={loading || !hasDraft}
                     onClick={() => void onRunTest()}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-45 shrink-0"
+                    className={
+                        report
+                            ? "inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#d6e2ec] bg-white hover:bg-[#f5f9fc] text-[#162633] text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-45 shrink-0"
+                            : "inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#162633] hover:bg-[#20374a] text-white text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-45 shrink-0"
+                    }
                 >
                     {loading ? (
                         <>
-                            <RefreshCwIcon className="size-3.5 animate-spin text-[#8ce0ff]" />
-                            <span>Panel reviewing...</span>
+                            <RefreshCwIcon className="size-3.5 animate-spin text-[#0f6896]" />
+                            <span>Reviewing draft...</span>
+                        </>
+                    ) : report ? (
+                        <>
+                            <RefreshCwIcon className="size-3.5 text-[#5e7180]" />
+                            <span>Re-score draft</span>
                         </>
                     ) : (
                         <>
                             <SparklesIcon className="size-3.5 text-[#8ce0ff]" />
-                            <span>{report ? "Re-Score Draft" : "Test Before Posting"}</span>
+                            <span>Test before posting</span>
                         </>
                     )}
                 </button>
             </div>
 
-            {/* Loading State */}
+            {/* Loading Skeleton */}
             {loading && !report && (
-                <div className="p-5 space-y-4">
-                    <div className="flex items-center gap-2.5 text-xs font-medium text-[#0f6896]">
-                        <UsersIcon className="size-4" />
-                        <span>Gathering feedback from Skeptical Founder, Busy Scroller, Target Buyer, and Industry Peer...</span>
+                <div className="divide-y divide-[#e8eff4]">
+                    <div className="px-5 sm:px-6 py-4 text-xs text-[#5e7180]">
+                        Running pre-flight check with Skeptical Founder, Busy Scroller, Target Buyer, and Industry Peer...
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-[#e8eff4]">
                         {PREVIEW_PERSONAS.map((p) => (
-                            <div
-                                key={p.name}
-                                className="rounded-xl border border-[#e6eff5] bg-[#f8fbfd] p-3.5 animate-pulse space-y-2"
-                            >
+                            <div key={p.name} className="bg-white p-5 animate-pulse space-y-3">
                                 <div className="flex items-center gap-2.5">
-                                    <img src={p.avatar} alt="" className="size-8 rounded-full object-cover opacity-70" />
-                                    <div className="space-y-1 flex-1">
-                                        <div className="h-3 w-24 bg-[#dce6ee] rounded" />
-                                        <div className="h-2.5 w-20 bg-[#e9f0f5] rounded" />
+                                    <div className="size-7 rounded-full bg-[#e6eef4]" />
+                                    <div className="space-y-1.5">
+                                        <div className="h-3 w-24 bg-[#e2ebf1] rounded" />
+                                        <div className="h-2.5 w-16 bg-[#eef3f7] rounded" />
                                     </div>
                                 </div>
-                                <div className="h-3 w-full bg-[#e9f0f5] rounded" />
-                                <div className="h-3 w-4/5 bg-[#e9f0f5] rounded" />
+                                <div className="h-3 w-full bg-[#eef3f7] rounded" />
+                                <div className="h-3 w-3/4 bg-[#eef3f7] rounded" />
                             </div>
                         ))}
                     </div>
@@ -207,184 +152,163 @@ export function AudienceFocusGroup({
 
             {/* Empty Prompt Hint */}
             {!loading && !report && (
-                <div className="px-5 py-3.5 bg-[#fbfdfe] flex flex-wrap items-center justify-between gap-2 text-xs text-[#5e7180]">
+                <div className="px-5 sm:px-6 py-3.5 bg-[#fafcfd] flex flex-wrap items-center justify-between gap-2 text-xs text-[#647888]">
                     <span>
                         {hasDraft
-                            ? "Draft ready. Click Test Before Posting to score your hook, clarity, and reply potential."
-                            : "Write or generate a caption above, then run the 4-persona Focus Group check."}
+                            ? "Draft ready. Run a pre-flight score to check hook strength, clarity, and reply pull."
+                            : "Write or generate a caption above to unlock the 4-persona reader score."}
                     </span>
-                    <span className="text-[11px] font-medium text-[#0f6896]">1 AI credit / run</span>
+                    <span className="text-[11px] font-medium text-[#4b6070] tabular-nums">1 AI credit</span>
                 </div>
             )}
 
-            {/* Live Pre-Flight Report */}
+            {/* Redesigned Editorial Scorecard */}
             {report && (
-                <div className="p-5 space-y-5">
-                    {/* Score Overview + 4 Sub-Metrics */}
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
-                        <div className="sm:col-span-5 flex items-center gap-4">
-                            {/* Circular Gauge */}
-                            <div className="relative size-20 shrink-0 flex items-center justify-center">
-                                <svg className="size-20 -rotate-90" viewBox="0 0 80 80">
-                                    <circle
-                                        cx="40"
-                                        cy="40"
-                                        r={radius}
-                                        fill="none"
-                                        stroke="#e9f0f5"
-                                        strokeWidth="7"
-                                    />
-                                    <circle
-                                        cx="40"
-                                        cy="40"
-                                        r={radius}
-                                        fill="none"
-                                        stroke={tone.stroke}
-                                        strokeWidth="7"
-                                        strokeLinecap="round"
-                                        strokeDasharray={circumference}
-                                        strokeDashoffset={dashOffset}
-                                        className="transition-all duration-700"
-                                    />
-                                </svg>
-                                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                                    <span className={`text-xl font-bold tabular-nums leading-none ${tone.text}`}>
-                                        {report.overallScore}
-                                    </span>
-                                    <span className="text-[9px] font-medium text-[#7c92a2] uppercase mt-0.5">
-                                        / 100
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-sm font-bold text-[#162633]">{report.verdict}</span>
-                                    {delta !== null && delta !== 0 && (
-                                        <span
-                                            className={`inline-flex items-center gap-0.5 text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums ${
-                                                delta > 0
-                                                    ? "bg-[#d4f7ea] text-[#116b52]"
-                                                    : "bg-amber-50 text-amber-700"
-                                            }`}
-                                        >
-                                            <TrendingUpIcon className="size-3" />
-                                            {delta > 0 ? `+${delta}` : delta} ({previousScore} → {report.overallScore})
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
+                <div>
+                    {/* Overall Score & Editorial Verdict */}
+                    <div className="px-5 sm:px-6 py-5 border-b border-[#e8eff4] flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
+                        <div className="flex items-baseline gap-1 shrink-0">
+                            <span className="text-[42px] leading-none font-semibold tracking-tight tabular-nums text-[#162633]">
+                                {report.overallScore}
+                            </span>
+                            <span className="text-sm font-normal text-[#8ea1b0] tabular-nums">/100</span>
                         </div>
 
-                        {/* 4 Rubric Bars */}
-                        <div className="sm:col-span-7 grid grid-cols-2 gap-x-4 gap-y-2.5">
-                            {[
-                                { label: "Hook Strength", value: report.scores.hook },
-                                { label: "Scroll-Stop", value: report.scores.scrollStop },
-                                { label: "Clarity", value: report.scores.clarity },
-                                { label: "Reply Bait", value: report.scores.replyBait },
-                            ].map((m) => {
-                                const mTone = scoreTone(m.value);
-                                return (
-                                    <div key={m.label} className="space-y-1">
-                                        <div className="flex items-center justify-between text-[11px]">
-                                            <span className="text-[#4b6070] font-medium">{m.label}</span>
-                                            <span className="font-bold text-[#162633] tabular-nums">{m.value}</span>
-                                        </div>
-                                        <div className="h-1.5 rounded-full bg-[#eef3f7] overflow-hidden">
-                                            <div
-                                                className={`h-full rounded-full transition-all duration-500 ${mTone.bar}`}
-                                                style={{ width: `${m.value}%` }}
-                                            />
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
+                        <div className="hidden sm:block w-px h-10 bg-[#e8eff4] shrink-0" />
 
-                    {/* Weak Line Diagnosis */}
-                    <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 px-4 py-3 flex items-start gap-2.5">
-                        <AlertTriangleIcon className="size-4 text-amber-600 shrink-0 mt-0.5" />
-                        <div className="text-xs space-y-0.5 min-w-0">
-                            <div className="font-semibold text-[#162633]">
-                                Biggest friction point:{" "}
-                                <span className="font-normal text-amber-900">
-                                    &ldquo;{report.weakLine}&rdquo;
+                        <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#7c92a2]">
+                                    Panel verdict
                                 </span>
+                                {delta !== null && delta !== 0 && (
+                                    <span
+                                        className={`text-[11px] font-semibold tabular-nums ${
+                                            delta > 0 ? "text-[#0d7354]" : "text-[#b45309]"
+                                        }`}
+                                    >
+                                        {delta > 0 ? `+${delta}` : delta} from {previousScore}
+                                    </span>
+                                )}
                             </div>
-                            <p className="text-[#5e7180] leading-relaxed">{report.whyItHurts}</p>
+                            <p className="text-sm sm:text-[15px] font-medium text-[#162633] leading-snug">
+                                {report.verdict}
+                            </p>
                         </div>
                     </div>
 
-                    {/* 4 Persona Reaction Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* 4-Column Tabular Score Strip */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-[#e8eff4] border-b border-[#e8eff4]">
+                        {[
+                            { label: "Hook", value: report.scores.hook },
+                            { label: "Scroll-Stop", value: report.scores.scrollStop },
+                            { label: "Clarity", value: report.scores.clarity },
+                            { label: "Reply Pull", value: report.scores.replyBait },
+                        ].map((m) => (
+                            <div key={m.label} className="bg-[#fafcfd] px-4 sm:px-5 py-3.5 space-y-2">
+                                <div className="flex items-baseline justify-between gap-2">
+                                    <span className="text-[11px] font-medium text-[#647888]">{m.label}</span>
+                                    <span className="text-sm font-semibold text-[#162633] tabular-nums">
+                                        {m.value}
+                                    </span>
+                                </div>
+                                <div className="h-[2px] w-full bg-[#e3ecf2] overflow-hidden rounded-full">
+                                    <div
+                                        className={`h-full transition-all duration-500 ${metricMeterColor(m.value)}`}
+                                        style={{ width: `${m.value}%` }}
+                                    />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Main Friction Editor's Note */}
+                    <div className="px-5 sm:px-6 py-4 border-b border-[#e8eff4] bg-white">
+                        <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#7c92a2]">
+                            Main friction
+                        </div>
+                        <div className="mt-1.5 border-l-2 border-[#162633] pl-3.5 space-y-1">
+                            <p className="text-[13px] font-medium text-[#162633] leading-snug">
+                                &ldquo;{report.weakLine}&rdquo;
+                            </p>
+                            <p className="text-xs text-[#5e7180] leading-relaxed">{report.whyItHurts}</p>
+                        </div>
+                    </div>
+
+                    {/* Seamless 2x2 Hairline Persona Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-[#e8eff4]">
                         {report.personas.map((persona) => {
-                            const pill = decisionPill(persona.decision);
+                            const meta = decisionMeta(persona.decision);
                             return (
-                                <div
-                                    key={persona.id}
-                                    className="rounded-xl border border-[#e2ebf1] bg-[#fbfdfe] p-3.5 space-y-2.5"
-                                >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2.5 min-w-0">
-                                            <img
-                                                src={persona.avatar}
-                                                alt={persona.name}
-                                                className="size-8 rounded-full object-cover ring-1 ring-[#d9e4ec] shrink-0"
-                                            />
-                                            <div className="min-w-0">
-                                                <div className="text-xs font-semibold text-[#162633] truncate">
-                                                    {persona.name}
+                                <div key={persona.id} className="bg-white p-5 flex flex-col justify-between gap-3.5">
+                                    <div className="space-y-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <img
+                                                    src={persona.avatar}
+                                                    alt={persona.name}
+                                                    className="size-7 rounded-full object-cover ring-1 ring-[#e2ebf1] shrink-0"
+                                                />
+                                                <div className="min-w-0 leading-tight">
+                                                    <div className="text-[13px] font-semibold text-[#162633] truncate">
+                                                        {persona.name}
+                                                    </div>
+                                                    <div className="text-[11px] text-[#6c8090] truncate">
+                                                        {persona.role}
+                                                    </div>
                                                 </div>
-                                                <div className="text-[11px] text-[#5e7180] truncate">{persona.role}</div>
+                                            </div>
+
+                                            <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                                                <span className={`size-1.5 rounded-full ${meta.dot}`} />
+                                                <span className={`text-[11px] font-medium ${meta.text}`}>
+                                                    {meta.label}
+                                                </span>
+                                                <span className="text-[11px] font-semibold text-[#162633] tabular-nums pl-0.5">
+                                                    {persona.score}
+                                                </span>
                                             </div>
                                         </div>
-                                        <span
-                                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${pill.cls}`}
-                                        >
-                                            {pill.label} · {persona.score}
-                                        </span>
+
+                                        <p className="text-[13px] text-[#243746] leading-relaxed">
+                                            &ldquo;{persona.reaction}&rdquo;
+                                        </p>
                                     </div>
 
-                                    <p className="text-xs text-[#20374a] leading-relaxed">
-                                        &ldquo;{persona.reaction}&rdquo;
+                                    <p className="text-xs text-[#5e7180] leading-relaxed pt-2.5 border-t border-[#f0f4f8]">
+                                        <span className="font-semibold text-[#162633]">Fix: </span>
+                                        {persona.suggestion}
                                     </p>
-
-                                    <div className="pt-2 border-t border-[#eef3f7] text-[11px] text-[#0f6896] flex items-start gap-1.5">
-                                        <ArrowUpRightIcon className="size-3.5 shrink-0 mt-0.5" />
-                                        <span>{persona.suggestion}</span>
-                                    </div>
                                 </div>
                             );
                         })}
                     </div>
 
-                    {/* Preview Improved Draft Collapsible */}
+                    {/* Optional Rewrite Preview Drawer */}
                     {showRewrite && (
-                        <div className="rounded-xl border border-[#c8e7f6] bg-[#f4fafd] p-4 space-y-2">
+                        <div className="border-t border-[#e8eff4] bg-[#f7fafc] px-5 sm:px-6 py-4 space-y-2">
                             <div className="flex items-center justify-between">
-                                <span className="text-xs font-semibold text-[#0f6896]">
-                                    Panel-Optimized Rewrite
+                                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#647888]">
+                                    Suggested rewrite
                                 </span>
-                                <span className="text-[11px] text-[#5e7180]">
+                                <span className="text-[11px] text-[#7c92a2] tabular-nums">
                                     {report.improvedDraft.length} chars
                                 </span>
                             </div>
-                            <p className="text-xs sm:text-sm text-[#162633] whitespace-pre-wrap leading-relaxed">
+                            <p className="text-[13px] text-[#162633] whitespace-pre-wrap leading-relaxed">
                                 {report.improvedDraft}
                             </p>
                         </div>
                     )}
 
-                    {/* 1-Click Fix & Re-Score Action Bar */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+                    {/* Action Bar */}
+                    <div className="px-5 sm:px-6 py-3.5 bg-[#fafcfd] border-t border-[#e8eff4] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                         <button
                             type="button"
                             onClick={() => setShowRewrite((v) => !v)}
-                            className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs font-medium text-[#3d4e5c] hover:text-[#0f6896] transition-colors"
+                            className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs font-medium text-[#4b6070] hover:text-[#162633] transition-colors"
                         >
-                            <span>{showRewrite ? "Hide optimized rewrite" : "Preview panel-optimized rewrite"}</span>
+                            <span>{showRewrite ? "Hide suggested rewrite" : "Preview suggested rewrite"}</span>
                             <ChevronDownIcon
                                 className={`size-3.5 transition-transform ${showRewrite ? "rotate-180" : ""}`}
                             />
@@ -397,17 +321,17 @@ export function AudienceFocusGroup({
                                 setShowRewrite(false);
                                 void onApplyAndRescore(report.improvedDraft);
                             }}
-                            className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-[#8ce0ff] hover:bg-[#64d2ff] text-[#162633] text-xs font-semibold shadow-xs transition-colors disabled:opacity-50"
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#162633] hover:bg-[#0f6896] text-white text-xs font-medium transition-colors disabled:opacity-50"
                         >
                             {loading ? (
                                 <>
-                                    <RefreshCwIcon className="size-3.5 animate-spin" />
-                                    <span>Applying &amp; Re-Scoring...</span>
+                                    <RefreshCwIcon className="size-3.5 animate-spin text-[#8ce0ff]" />
+                                    <span>Applying &amp; re-scoring...</span>
                                 </>
                             ) : (
                                 <>
-                                    <CheckIcon className="size-3.5 stroke-[2.5]" />
-                                    <span>Apply Panel Fixes &amp; Re-Score</span>
+                                    <CheckIcon className="size-3.5 text-[#8ce0ff]" />
+                                    <span>Apply fixes &amp; re-score</span>
                                 </>
                             )}
                         </button>
