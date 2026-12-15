@@ -10,7 +10,6 @@ import {
     LockIcon,
     MailIcon,
     PlayIcon,
-    SparklesIcon,
     User2Icon,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -43,35 +42,6 @@ function resolveSafeNext(raw: string | null, fallback = "/dashboard"): string {
     return raw;
 }
 
-const PLAN_SUMMARY: Record<
-    "starter" | "pro" | "agency",
-    {
-        name: string;
-        monthly: string;
-        yearly: string;
-        perks: string;
-    }
-> = {
-    starter: {
-        name: "Starter",
-        monthly: "Free",
-        yearly: "Free",
-        perks: "3 social channels, 15 scheduled posts/mo, and 25 AI credits/mo.",
-    },
-    pro: {
-        name: "Pro",
-        monthly: "$12/mo",
-        yearly: "$9/mo (billed yearly)",
-        perks: "Unlimited channels, 200 AI credits/mo, Audience Pre-Flight, and 1-to-Many Remix.",
-    },
-    agency: {
-        name: "Studio",
-        monthly: "$39/mo",
-        yearly: "$29/mo (billed yearly)",
-        perks: "Unlimited channels, 5 team seats, 2,000 AI credits/mo, and priority publishing.",
-    },
-};
-
 export default function Login() {
     const { user, login, register, loginWithGoogle, sendPasswordReset, loginDemo } = useAuth();
     const [searchParams] = useSearchParams();
@@ -90,7 +60,6 @@ export default function Login() {
             ? `/checkout?plan=${selectedPlan}&cycle=${selectedCycle}`
             : "/dashboard";
     const nextPath = resolveSafeNext(searchParams.get("next"), defaultNextPath);
-    const planMeta = selectedPlan ? PLAN_SUMMARY[selectedPlan] : null;
     const isPaidPlanSelected = selectedPlan === "pro" || selectedPlan === "agency";
 
     const [loginState, setLoginState] = useState(!initialModeSignup);
@@ -203,26 +172,6 @@ export default function Login() {
                             {loginState ? "Sign in to your workspace" : "Create your PostRelay workspace"}
                         </p>
                     </div>
-
-                    {planMeta && (
-                        <div className="mb-5 rounded-2xl bg-[#f3f7fa] border border-[#cde5f4] px-4 py-3 space-y-1">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#162633]">
-                                    <SparklesIcon className="size-3.5 text-[#0f6896]" />
-                                    PostRelay {planMeta.name}
-                                </span>
-                                <span className="text-[11px] font-semibold text-[#0f6896] tabular-nums">
-                                    {selectedCycle === "yearly" ? planMeta.yearly : planMeta.monthly}
-                                </span>
-                            </div>
-                            <p className="text-[11px] text-[#5e7180] leading-relaxed">{planMeta.perks}</p>
-                            {isPaidPlanSelected && (
-                                <p className="text-[11px] text-[#0f6896] font-medium pt-0.5">
-                                    Checkout opens right after account setup, then redirects to your dashboard.
-                                </p>
-                            )}
-                        </div>
-                    )}
 
                     {error && (
                         <div className="mb-4 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700">
