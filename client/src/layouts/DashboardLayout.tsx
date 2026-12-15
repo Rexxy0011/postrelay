@@ -13,6 +13,7 @@ import {
     MenuIcon,
     PenSquareIcon,
     PlusIcon,
+    SearchIcon,
     SettingsIcon,
     Share2Icon,
     SparklesIcon,
@@ -21,7 +22,9 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { getPlanLimits } from "@/config/plans";
 import { PlatformIconTile } from "@/components/ui/PlatformBadge";
-import { api, type ConsistencyStats, type SocialAccount } from "@/services/api";
+import { CommandPalette } from "@/components/dashboard/CommandPalette";
+import { NavbarActivityMenu } from "@/components/dashboard/NavbarActivityMenu";
+import { api, type SocialAccount } from "@/services/api";
 
 const TOP_SPACES = [
     { to: "/dashboard", label: "Home", end: true },
@@ -45,15 +48,26 @@ const SIDEBAR_NAV = [
 export default function DashboardLayout() {
     const { user, loading, logout } = useAuth();
     const [mobileOpen, setMobileOpen] = useState(false);
+    const [commandOpen, setCommandOpen] = useState(false);
     const [accounts, setAccounts] = useState<SocialAccount[]>([]);
     const [channelCounts, setChannelCounts] = useState<Record<string, number>>({});
     const [totalScheduled, setTotalScheduled] = useState(0);
-    const [consistency, setConsistency] = useState<ConsistencyStats | null>(null);
 
     const navigate = useNavigate();
     const location = useLocation();
     const [searchParams] = useSearchParams();
     const activeChannel = location.pathname === "/dashboard/posts" ? searchParams.get("channel") || "all" : "";
+
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+                e.preventDefault();
+                setCommandOpen((prev) => !prev);
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, []);
 
     useEffect(() => {
         if (!user) return;
@@ -65,7 +79,6 @@ export default function DashboardLayout() {
                     setAccounts(accRes.accounts.filter((a) => a.status === "connected"));
                     setChannelCounts(statsRes.channelCounts || {});
                     setTotalScheduled(statsRes.stats.scheduled || 0);
-                    setConsistency(statsRes.consistency || null);
                 })
                 .catch(() => {});
         };
@@ -355,23 +368,22 @@ export default function DashboardLayout() {
                     </nav>
                 </div>
 
-                {/* Right: Quiet Weekly Cadence Pill + Quick Compose CTA */}
-                <div className="flex items-center gap-2.5 shrink-0">
-                    {consistency && (
-                        <Link
-                            to="/dashboard"
-                            title="Weekly posting cadence"
-                            className="hidden sm:inline-flex items-center gap-2 text-xs font-medium px-3 py-1.5 rounded-full bg-[#f3f7fa] border border-[#dce6ee] text-[#3d4e5c] hover:border-[#b7d0e2] hover:text-[#162633] transition-colors"
-                        >
-                            <span className="size-1.5 rounded-full bg-emerald-500" />
-                            <span>
-                                <strong className="font-semibold text-[#162633] tabular-nums">
-                                    {consistency.postsThisWeek}/{consistency.weeklyGoal}
-                                </strong>{" "}
-                                this week
-                            </span>
-                        </Link>
-                    )}
+                {/* Right: Quick Command (Cmd+K) + Live Activity Feed + New Post CTA */}
+                <div className="flex items-center gap-2 shrink-0">
+                    <button
+                        type="button"
+                        onClick={() => setCommandOpen(true)}
+                        aria-label="Open quick command menu"
+                        className="inline-flex items-center gap-2 h-9 px-2.5 sm:px-3 rounded-xl bg-[#f4f8fb] hover:bg-white border border-[#dce6ee] hover:border-[#b7d0e2] text-xs text-[#647888] hover:text-[#162633] transition-colors"
+                    >
+                        <SearchIcon className="size-3.5 shrink-0" />
+                        <span className="hidden md:inline whitespace-nowrap">Search or jump...</span>
+                        <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-medium text-[#5e7180] bg-white border border-[#dce6ee] rounded-md">
+                            ⌘K
+                        </kbd>
+                    </button>
+
+                    <NavbarActivityMenu />
 
                     <Link
                         to="/dashboard/create"
@@ -382,6 +394,10 @@ export default function DashboardLayout() {
                     </Link>
                 </div>
             </header>
+
+            {commandOpen && (
+                <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} accounts={accounts} />
+            )}
 
             {/* Body: Left Channels Sidebar + Main Workspace Canvas */}
             <div className="flex-1 flex items-start min-w-0">
