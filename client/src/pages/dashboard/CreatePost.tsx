@@ -5,7 +5,6 @@ import {
     AlertCircleIcon,
     ArrowRightIcon,
     CalendarClockIcon,
-    CheckCircle2Icon,
     CheckIcon,
     HashIcon,
     ImagePlusIcon,
@@ -66,7 +65,6 @@ export default function CreatePost() {
     const [submitting, setSubmitting] = useState<"draft" | "schedule" | "publish_now" | null>(null);
     const [previewTab, setPreviewTab] = useState<PlatformId>("linkedin");
     const [error, setError] = useState<string | null>(null);
-    const [success, setSuccess] = useState<string | null>(null);
 
     useEffect(() => {
         let active = true;
@@ -105,11 +103,12 @@ export default function CreatePost() {
     const handlePrimaryGenerate = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
         if (!aiPrompt.trim()) {
-            setError("Share a quick idea or topic above first.");
+            const msg = "Share a quick idea or topic above first.";
+            setError(msg);
+            toast.error(msg);
             return;
         }
         setError(null);
-        setSuccess(null);
         setGenerating(true);
 
         try {
@@ -250,7 +249,6 @@ export default function CreatePost() {
 
     const handleSubmit = async (mode: "draft" | "schedule" | "publish_now") => {
         setError(null);
-        setSuccess(null);
         if (!hasRemixMode && !content.trim()) {
             const msg = "Write or generate post content first.";
             setError(msg);
@@ -304,7 +302,6 @@ export default function CreatePost() {
                         : mode === "schedule"
                           ? `Scheduled ${results.length} platform-native posts in your queue.`
                           : `Saved ${results.length} platform-native drafts.`;
-                setSuccess(remixMsg);
                 toast.success(remixMsg);
                 setTimeout(() => navigate("/dashboard/posts"), 900);
                 return;
@@ -338,7 +335,6 @@ export default function CreatePost() {
                           ? `Evergreen post scheduled. Auto-refreshes every ${recycleIntervalDays} days.`
                           : "Post scheduled for automatic publishing."
                       : "Draft saved to your workspace.";
-            setSuccess(msg);
             toast.success(msg);
             setTimeout(() => navigate("/dashboard/posts"), 900);
         } catch (err) {
@@ -479,13 +475,6 @@ export default function CreatePost() {
                 <div className="flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
                     <AlertCircleIcon className="size-4.5 shrink-0 mt-0.5" />
                     <span>{error}</span>
-                </div>
-            )}
-
-            {success && (
-                <div className="flex items-start gap-2.5 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-700">
-                    <CheckCircle2Icon className="size-4.5 shrink-0 mt-0.5" />
-                    <span>{success}</span>
                 </div>
             )}
 

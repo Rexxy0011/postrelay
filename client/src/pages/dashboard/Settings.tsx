@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
     ArrowRightIcon,
-    CheckCircle2Icon,
     CheckIcon,
     CoinsIcon,
     CreditCardIcon,
@@ -100,17 +99,8 @@ export default function Settings() {
     const [topicBank, setTopicBank] = useState(
         user?.topic_bank || "Product updates, Behind-the-scenes workflow tips, Creator productivity, Customer stories"
     );
-    const initialBillingParam = searchParams.get("billing");
     const initialCycleParam = searchParams.get("cycle") === "yearly" ? "yearly" : "monthly";
     const [saving, setSaving] = useState(false);
-    const [savedMsg, setSavedMsg] = useState<string | null>(
-        initialBillingParam === "success"
-            ? "Payment confirmed. Your subscription and AI credits are up to date."
-            : null
-    );
-    const [errorMsg, setErrorMsg] = useState<string | null>(
-        initialBillingParam === "cancelled" ? "Checkout was cancelled before payment completed." : null
-    );
 
     const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(initialCycleParam);
     const [paymentProvider, setPaymentProvider] = useState<"stripe" | "cryptomus">("stripe");
@@ -159,6 +149,7 @@ export default function Settings() {
                     });
                 return;
             }
+            toast.error("Checkout was cancelled before payment completed.");
             setSearchParams({}, { replace: true });
             return;
         }
@@ -176,17 +167,12 @@ export default function Settings() {
     const handleSaveProfile = async (e: React.FormEvent) => {
         e.preventDefault();
         setSaving(true);
-        setSavedMsg(null);
-        setErrorMsg(null);
         try {
             const { user: updated } = await api.updateProfile({ name, timezone, brandVoice, topicBank });
             setUser(updated);
-            setSavedMsg("Profile & Brand Voice DNA saved.");
             toast.success("Profile & Brand Voice DNA saved.");
         } catch (err) {
-            const msg = err instanceof Error ? err.message : "Could not save profile.";
-            setErrorMsg(msg);
-            toast.error(msg);
+            toast.error(err instanceof Error ? err.message : "Could not save profile.");
         } finally {
             setSaving(false);
         }
@@ -195,9 +181,6 @@ export default function Settings() {
     const currentPlan = user?.plan || "starter";
 
     const handlePlanAction = (planId: "starter" | "pro" | "agency") => {
-        setSavedMsg(null);
-        setErrorMsg(null);
-
         // Any downgrade (to Free or Studio -> Pro) opens an explicit feature-loss & no-refund warning modal
         if (PLAN_RANK[planId] < PLAN_RANK[currentPlan]) {
             setPendingDowngrade(planId === "starter" ? "starter" : "pro");
@@ -221,8 +204,6 @@ export default function Settings() {
         if (!pendingDowngrade) return;
         const target = pendingDowngrade;
         setCheckoutBusy(target);
-        setErrorMsg(null);
-        setSavedMsg(null);
         try {
             const { user: updated } = await api.updateProfile({ plan: target });
             setUser(updated);
@@ -234,16 +215,13 @@ export default function Settings() {
             );
             redirectAfterPlanChange();
         } catch (err) {
-            const msg = err instanceof Error ? err.message : "Could not update plan.";
-            setErrorMsg(msg);
-            toast.error(msg);
+            toast.error(err instanceof Error ? err.message : "Could not update plan.");
         } finally {
             setCheckoutBusy(null);
         }
     };
 
     const handleCompletePendingInvoice = async (invoiceId: string) => {
-        setErrorMsg(null);
         setCheckoutBusy("confirm");
         try {
             const { user: updated } = await api.completeTestInvoice(invoiceId);
@@ -252,9 +230,7 @@ export default function Settings() {
             toast.success(`Upgraded to PostRelay ${getPlanLabel(updated.plan)}.`);
             redirectAfterPlanChange();
         } catch (err) {
-            const msg = err instanceof Error ? err.message : "Could not complete pending invoice.";
-            setErrorMsg(msg);
-            toast.error(msg);
+            toast.error(err instanceof Error ? err.message : "Could not complete pending invoice.");
         } finally {
             setCheckoutBusy(null);
         }
@@ -266,9 +242,7 @@ export default function Settings() {
             refreshBilling();
             toast("Pending invoice cancelled.");
         } catch (err) {
-            const msg = err instanceof Error ? err.message : "Could not cancel invoice.";
-            setErrorMsg(msg);
-            toast.error(msg);
+            toast.error(err instanceof Error ? err.message : "Could not cancel invoice.");
         }
     };
 
@@ -280,19 +254,6 @@ export default function Settings() {
                     Manage your profile, Brand Voice DNA, and workspace billing.
                 </p>
             </div>
-
-            {savedMsg && (
-                <div className="inline-flex items-center gap-2 rounded-xl bg-[#d4f7ea] border border-[#a8e9d2] px-4 py-2.5 text-sm text-[#116b52]">
-                    <CheckCircle2Icon className="size-4 shrink-0" />
-                    <span>{savedMsg}</span>
-                </div>
-            )}
-
-            {errorMsg && (
-                <div className="inline-flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-sm text-rose-700">
-                    <span>{errorMsg}</span>
-                </div>
-            )}
 
             {/* Profile & Brand Voice */}
             <form

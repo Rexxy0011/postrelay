@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
-    AlertCircleIcon,
     ArrowUpRightIcon,
     CheckCircle2Icon,
     ChevronDownIcon,
@@ -38,8 +37,6 @@ export default function Accounts() {
     const [connecting, setConnecting] = useState(false);
     const [oauthBusy, setOauthBusy] = useState(false);
     const [syncing, setSyncing] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [notice, setNotice] = useState<string | null>(null);
 
     useEffect(() => {
         let active = true;
@@ -63,15 +60,12 @@ export default function Accounts() {
         api.syncZernioAccounts()
             .then((res) => {
                 setAccounts(res.accounts);
-                const msg = `OAuth complete! Synced ${res.syncedCount} connected ${res.syncedCount === 1 ? "channel" : "channels"}.`;
-                setNotice(msg);
+                const msg = `Connected ${res.syncedCount} ${res.syncedCount === 1 ? "channel" : "channels"}.`;
                 toast.success(msg);
                 window.dispatchEvent(new Event("postrelay:workspace-refresh"));
             })
             .catch((err) => {
-                const msg = err instanceof Error ? err.message : "Could not sync connected channel";
-                setError(msg);
-                toast.error(msg);
+                toast.error(err instanceof Error ? err.message : "Could not sync connected channel");
             })
             .finally(() => {
                 setSearchParams({}, { replace: true });
@@ -80,8 +74,6 @@ export default function Accounts() {
 
     const handleConnect = async (e: React.FormEvent) => {
         e.preventDefault();
-        setError(null);
-        setNotice(null);
         setConnecting(true);
         try {
             const { account } = await api.connectAccount({
@@ -99,51 +91,38 @@ export default function Accounts() {
             toast.success(`Connected ${account.handle}.`);
             window.dispatchEvent(new Event("postrelay:workspace-refresh"));
         } catch (err) {
-            const msg = err instanceof Error ? err.message : "Could not connect account";
-            setError(msg);
-            toast.error(msg);
+            toast.error(err instanceof Error ? err.message : "Could not connect account");
         } finally {
             setConnecting(false);
         }
     };
 
     const handleZernioOAuth = async () => {
-        setError(null);
-        setNotice(null);
         setOauthBusy(true);
         try {
             const { authUrl } = await api.getZernioOAuthUrl(platform);
             window.location.assign(authUrl);
         } catch (err) {
-            const msg = err instanceof Error ? err.message : "Could not launch OAuth flow";
-            setError(msg);
-            toast.error(msg);
+            toast.error(err instanceof Error ? err.message : "Could not launch OAuth flow");
             setOauthBusy(false);
         }
     };
 
     const handleSyncChannels = async () => {
-        setError(null);
-        setNotice(null);
         setSyncing(true);
         try {
             const res = await api.syncZernioAccounts();
             setAccounts(res.accounts);
-            const msg =
-                res.syncedCount > 0
-                    ? `Synced ${res.syncedCount} connected ${res.syncedCount === 1 ? "channel" : "channels"}.`
-                    : "No connected channels found yet. Click Connect via Live OAuth to link a profile.";
-            setNotice(msg);
             if (res.syncedCount > 0) {
-                toast.success(msg);
+                toast.success(
+                    `Synced ${res.syncedCount} connected ${res.syncedCount === 1 ? "channel" : "channels"}.`
+                );
             } else {
                 toast("No new connected channels found.");
             }
             window.dispatchEvent(new Event("postrelay:workspace-refresh"));
         } catch (err) {
-            const msg = err instanceof Error ? err.message : "Could not sync connected channels";
-            setError(msg);
-            toast.error(msg);
+            toast.error(err instanceof Error ? err.message : "Could not sync connected channels");
         } finally {
             setSyncing(false);
         }
@@ -203,20 +182,6 @@ export default function Accounts() {
                     </button>
                 </div>
             </div>
-
-            {notice && (
-                <div className="flex items-center gap-2 rounded-xl bg-[#d4f7ea] border border-[#a8e9d2] px-4 py-3 text-sm text-[#116b52]">
-                    <CheckCircle2Icon className="size-4 shrink-0" />
-                    <span>{notice}</span>
-                </div>
-            )}
-
-            {error && (
-                <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
-                    <AlertCircleIcon className="size-4 shrink-0" />
-                    <span>{error}</span>
-                </div>
-            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <form

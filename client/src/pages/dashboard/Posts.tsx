@@ -54,7 +54,6 @@ export default function Posts() {
     );
     const [busyId, setBusyId] = useState<string | null>(null);
     const [fillingGapKey, setFillingGapKey] = useState<string | null>(null);
-    const [notice, setNotice] = useState<string | null>(null);
     const [editing, setEditing] = useState<PostItem | null>(null);
     const [editContent, setEditContent] = useState("");
     const [editSchedule, setEditSchedule] = useState("");
@@ -141,13 +140,8 @@ export default function Posts() {
 
     const handleRecycle = async (id: string) => {
         setBusyId(id);
-        setNotice(null);
         try {
-            const res = await api.recyclePost(id);
-            const msg = `Evergreen Relay queued a refreshed version for ${new Date(
-                res.post.scheduledFor || res.post.createdAt
-            ).toLocaleDateString()}.`;
-            setNotice(msg);
+            await api.recyclePost(id);
             toast.success("Refreshed post queued for recycling.");
             await load();
         } catch (err) {
@@ -159,7 +153,6 @@ export default function Posts() {
 
     const handleFillGap = async (gap: CalendarGap) => {
         setFillingGapKey(gap.dateKey);
-        setNotice(null);
         try {
             const res = await api.fillCalendarGap({
                 dateIso: gap.suggestedIso,
@@ -167,9 +160,7 @@ export default function Posts() {
                 mode: "schedule",
             });
             if (res.user) setUser(res.user);
-            const msg = `Calendar Gap Autopilot scheduled "${res.topic}" for ${gap.label}.`;
-            setNotice(msg);
-            toast.success(msg);
+            toast.success(`Calendar Gap Autopilot scheduled "${res.topic}" for ${gap.label}.`);
             await load();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : "Could not auto-fill calendar gap.");
@@ -345,18 +336,6 @@ export default function Posts() {
                     />
                 </div>
             </div>
-
-            {notice && (
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-[#edf6fb] border border-[#b9e1f4] px-4 py-2.5 text-xs font-medium text-[#162633]">
-                    <span className="inline-flex items-center gap-2">
-                        <CheckCircle2Icon className="size-4 text-[#0f6896] shrink-0" />
-                        {notice}
-                    </span>
-                    <button type="button" onClick={() => setNotice(null)} className="text-[#5e7180] hover:text-[#162633]">
-                        <XIcon className="size-3.5" />
-                    </button>
-                </div>
-            )}
 
             {/* Calendar Gap Autopilot Strip */}
             {gaps.length > 0 && (
