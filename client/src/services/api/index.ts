@@ -135,6 +135,7 @@ export const api = {
         content: string;
         platforms: PlatformId[];
         mediaUrl?: string | null;
+        mediaUrls?: string[];
         mediaType?: "image" | "video" | null;
         mode: "draft" | "schedule" | "publish_now";
         scheduledFor?: string | null;
@@ -151,6 +152,7 @@ export const api = {
             content?: string;
             platforms?: PlatformId[];
             mediaUrl?: string | null;
+            mediaUrls?: string[];
             status?: "draft" | "scheduled";
             scheduledFor?: string | null;
             isEvergreen?: boolean;

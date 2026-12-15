@@ -419,11 +419,18 @@ export default function Overview() {
                                         className="rounded-xl border border-[#e3ecf2] bg-[#f6f9fb] p-4 flex flex-col sm:flex-row gap-4 items-start"
                                     >
                                         {post.mediaUrl && (
-                                            <img
-                                                src={post.mediaUrl}
-                                                alt=""
-                                                className="size-16 rounded-lg object-cover shrink-0 border border-[#dce6ee]"
-                                            />
+                                            <div className="relative size-16 rounded-lg overflow-hidden shrink-0 border border-[#dce6ee]">
+                                                <img
+                                                    src={post.mediaUrl}
+                                                    alt=""
+                                                    className="w-full h-full object-cover"
+                                                />
+                                                {(post.mediaUrls?.length ?? 0) > 1 && (
+                                                    <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-[#162633]/85 text-white text-[9px] font-semibold leading-none tabular-nums">
+                                                        +{post.mediaUrls!.length - 1}
+                                                    </span>
+                                                )}
+                                            </div>
                                         )}
                                         <div className="min-w-0 flex-1">
                                             <p className="text-sm text-[#162633] leading-relaxed line-clamp-2">

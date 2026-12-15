@@ -6,10 +6,13 @@ import {
     ArrowRightIcon,
     CalendarClockIcon,
     CheckIcon,
+    ChevronLeftIcon,
+    ChevronRightIcon,
     HashIcon,
     ImagePlusIcon,
     LayersIcon,
     LockIcon,
+    PlusIcon,
     Repeat2Icon,
     SaveIcon,
     SendIcon,
@@ -26,7 +29,7 @@ import { CustomSelect } from "@/components/ui/CustomSelect";
 import { AudienceFocusGroup } from "@/components/dashboard/AudienceFocusGroup";
 
 const TONES = ["Professional", "Creative", "Funny", "Minimalist", "Excited"] as const;
-const SAMPLE_GALLERY = ["/samples/img-1.jpg", "/samples/img-2.jpg", "/samples/img-3.jpg", "/samples/img-4.jpg"];
+const MAX_IMAGES = 10;
 
 function defaultScheduleDateTime(): string {
     const d = new Date(Date.now() + 60 * 60 * 1000);
@@ -39,12 +42,19 @@ export default function CreatePost() {
     const { user, setUser } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
-    const prefill = (location.state as { content?: string; mediaUrl?: string | null } | null) || null;
+    const prefill =
+        (location.state as { content?: string; mediaUrl?: string | null; mediaUrls?: string[] } | null) || null;
 
     const [accounts, setAccounts] = useState<SocialAccount[]>([]);
     const [selectedPlatforms, setSelectedPlatforms] = useState<PlatformId[]>(["linkedin", "twitter"]);
     const [content, setContent] = useState(prefill?.content || "");
-    const [mediaUrl, setMediaUrl] = useState<string | null>(prefill?.mediaUrl || null);
+    const [mediaUrls, setMediaUrls] = useState<string[]>(() => {
+        if (prefill?.mediaUrls && prefill.mediaUrls.length > 0) {
+            return prefill.mediaUrls.slice(0, MAX_IMAGES);
+        }
+        return prefill?.mediaUrl ? [prefill.mediaUrl] : [];
+    });
+    const [previewSlide, setPreviewSlide] = useState(0);
     const [scheduledAt, setScheduledAt] = useState(defaultScheduleDateTime());
 
     const [aiPrompt, setAiPrompt] = useState("");
@@ -89,6 +99,7 @@ export default function CreatePost() {
     const connectedSet = new Set(accounts.filter((a) => a.status === "connected").map((a) => a.platform));
     const paid = isPaidPlan(user?.plan);
     const hasRemixMode = paid && selectedPlatforms.some((p) => Boolean(remixDrafts[p]));
+    const activeSlide = mediaUrls.length > 0 ? Math.min(previewSlide, mediaUrls.length - 1) : 0;
 
     const togglePlatform = (id: PlatformId) => {
         setSelectedPlatforms((prev) => {
@@ -142,10 +153,19 @@ export default function CreatePost() {
                 setContent(res.generation.content);
                 setSuggestedTags(res.generation.hashtags);
                 if (res.generation.mediaUrl) {
-                    setMediaUrl(res.generation.mediaUrl);
+                    const generatedUrl = res.generation.mediaUrl;
+                    setMediaUrls((prev) => {
+                        if (prev.includes(generatedUrl)) return prev;
+                        const next = [...prev, generatedUrl].slice(0, MAX_IMAGES);
+                        setPreviewSlide(next.length - 1);
+                        return next;
+                    });
                 }
                 if (res.user) setUser(res.user);
                 toast.success("AI draft generated.");
+                if (res.generation.imageNotice) {
+                    toast(res.generation.imageNotice, { duration: 5500 });
+                }
             }
         } catch (err) {
             const msg = err instanceof Error ? err.message : "AI generation failed";
@@ -229,14 +249,34 @@ export default function CreatePost() {
     };
 
     const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
+        const fileList = Array.from(e.target.files || []);
+        if (fileList.length === 0) return;
+
+        const remaining = MAX_IMAGES - mediaUrls.length;
+        if (remaining <= 0) {
+            toast.error(`You can attach up to ${MAX_IMAGES} images per post.`);
+            e.target.value = "";
+            return;
+        }
+
+        const filesToUpload = fileList.slice(0, remaining);
+        if (fileList.length > remaining) {
+            toast(`Only attaching the first ${remaining} image${remaining === 1 ? "" : "s"} (max ${MAX_IMAGES} per post).`);
+        }
+
         setUploading(true);
         setError(null);
         try {
-            const res = await api.uploadImage(file);
-            setMediaUrl(res.mediaUrl);
-            toast.success("Image attached to post.");
+            const uploaded = await Promise.all(filesToUpload.map((file) => api.uploadImage(file)));
+            const addedUrls = uploaded.map((res) => res.mediaUrl);
+            const firstNewIndex = mediaUrls.length;
+            setMediaUrls((prev) => [...prev, ...addedUrls].slice(0, MAX_IMAGES));
+            setPreviewSlide(firstNewIndex);
+            toast.success(
+                addedUrls.length === 1
+                    ? "Image attached to post."
+                    : `Attached ${addedUrls.length} images to your carousel.`
+            );
         } catch (err) {
             const msg = err instanceof Error ? err.message : "Upload failed";
             setError(msg);
@@ -245,6 +285,36 @@ export default function CreatePost() {
             setUploading(false);
             e.target.value = "";
         }
+    };
+
+    const moveMedia = (index: number, delta: -1 | 1) => {
+        const target = index + delta;
+        if (target < 0 || target >= mediaUrls.length) return;
+        setMediaUrls((prev) => {
+            const next = [...prev];
+            const [item] = next.splice(index, 1);
+            next.splice(target, 0, item);
+            return next;
+        });
+        if (activeSlide === index) {
+            setPreviewSlide(target);
+        } else if (activeSlide === target) {
+            setPreviewSlide(index);
+        }
+    };
+
+    const removeMedia = (index: number) => {
+        setMediaUrls((prev) => prev.filter((_, i) => i !== index));
+        setPreviewSlide((prev) => {
+            if (prev > index) return prev - 1;
+            if (prev >= mediaUrls.length - 1) return Math.max(0, mediaUrls.length - 2);
+            return prev;
+        });
+    };
+
+    const clearMedia = () => {
+        setMediaUrls([]);
+        setPreviewSlide(0);
     };
 
     const handleSubmit = async (mode: "draft" | "schedule" | "publish_now") => {
@@ -271,6 +341,7 @@ export default function CreatePost() {
         setSubmitting(mode);
         try {
             const scheduledIso = mode === "schedule" ? new Date(scheduledAt).toISOString() : null;
+            const primaryMedia = mediaUrls[0] ?? null;
 
             if (hasRemixMode) {
                 const results = await Promise.all(
@@ -278,8 +349,9 @@ export default function CreatePost() {
                         api.createPost({
                             content: (remixDrafts[platform] || content).trim(),
                             platforms: [platform],
-                            mediaUrl,
-                            mediaType: mediaUrl ? "image" : null,
+                            mediaUrl: primaryMedia,
+                            mediaUrls,
+                            mediaType: primaryMedia ? "image" : null,
                             mode,
                             scheduledFor: scheduledIso,
                             isEvergreen: paid && isEvergreen,
@@ -310,8 +382,9 @@ export default function CreatePost() {
             const res = await api.createPost({
                 content,
                 platforms: selectedPlatforms,
-                mediaUrl,
-                mediaType: mediaUrl ? "image" : null,
+                mediaUrl: primaryMedia,
+                mediaUrls,
+                mediaType: primaryMedia ? "image" : null,
                 mode,
                 scheduledFor: scheduledIso,
                 isEvergreen: paid && isEvergreen,
@@ -621,50 +694,145 @@ export default function CreatePost() {
 
                         <div className="pt-2 border-t border-[#e9f0f5] space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-[#3d4e5c] uppercase tracking-wider">
-                                    Media Attachment
-                                </span>
                                 <div className="flex items-center gap-2">
-                                    <label className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-[#f3f7fa] hover:bg-[#e9f0f5] text-[#162633] cursor-pointer">
-                                        <ImagePlusIcon className="size-3.5" />
-                                        <span>{uploading ? "Uploading..." : "Upload Image"}</span>
-                                        <input
-                                            type="file"
-                                            accept="image/*"
-                                            className="hidden"
-                                            onChange={(e) => void handleFileUpload(e)}
-                                            disabled={uploading}
-                                        />
-                                    </label>
-                                    {mediaUrl && (
+                                    <span className="text-xs font-semibold text-[#3d4e5c] uppercase tracking-wider">
+                                        {mediaUrls.length > 1 ? "Carousel Media" : "Media Attachments"}
+                                    </span>
+                                    <span className="text-[11px] font-medium text-[#5e7180] tabular-nums">
+                                        {mediaUrls.length} / {MAX_IMAGES}
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    {mediaUrls.length < MAX_IMAGES && (
+                                        <label className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-[#f3f7fa] hover:bg-[#e9f0f5] text-[#162633] cursor-pointer transition-colors">
+                                            <ImagePlusIcon className="size-3.5" />
+                                            <span>
+                                                {uploading
+                                                    ? "Uploading..."
+                                                    : mediaUrls.length > 0
+                                                      ? "Add Images"
+                                                      : "Upload Images"}
+                                            </span>
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                multiple
+                                                className="hidden"
+                                                onChange={(e) => void handleFileUpload(e)}
+                                                disabled={uploading}
+                                            />
+                                        </label>
+                                    )}
+                                    {mediaUrls.length > 0 && (
                                         <button
                                             type="button"
-                                            onClick={() => setMediaUrl(null)}
+                                            onClick={clearMedia}
                                             className="inline-flex items-center gap-1 text-xs text-rose-600 hover:text-rose-700 px-2 py-1"
                                         >
-                                            <Trash2Icon className="size-3.5" /> Remove
+                                            <Trash2Icon className="size-3.5" /> Clear all
                                         </button>
                                     )}
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                                <span className="text-[11px] text-[#5e7180] shrink-0">Quick samples:</span>
-                                {SAMPLE_GALLERY.map((src, idx) => (
-                                    <button
-                                        key={src}
-                                        type="button"
-                                        onClick={() => setMediaUrl(src)}
-                                        className={`size-11 rounded-lg overflow-hidden border-2 shrink-0 transition-all ${
-                                            mediaUrl === src
-                                                ? "border-[#0f6896] scale-105"
-                                                : "border-transparent opacity-80 hover:opacity-100"
-                                        }`}
-                                    >
-                                        <img src={src} alt={`Sample ${idx + 1}`} className="w-full h-full object-cover" />
-                                    </button>
-                                ))}
-                            </div>
+                            {mediaUrls.length === 0 ? (
+                                <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#cbd8e2] bg-[#f6f9fb]/70 hover:border-[#0f6896] hover:bg-[#edf6fb]/50 px-4 py-5 text-center cursor-pointer transition-colors">
+                                    <ImagePlusIcon className="size-5 text-[#5e7180]" />
+                                    <span className="text-xs font-medium text-[#162633]">
+                                        {uploading ? "Uploading images..." : "Attach up to 10 images for a single post or carousel"}
+                                    </span>
+                                    <span className="text-[11px] text-[#7c92a2]">
+                                        PNG, JPG, WebP, or GIF. Select multiple files at once.
+                                    </span>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        className="hidden"
+                                        onChange={(e) => void handleFileUpload(e)}
+                                        disabled={uploading}
+                                    />
+                                </label>
+                            ) : (
+                                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
+                                    {mediaUrls.map((src, idx) => {
+                                        const isActive = idx === activeSlide;
+                                        return (
+                                            <div
+                                                key={`${src}-${idx}`}
+                                                className={`group relative aspect-square rounded-xl overflow-hidden border-2 bg-white transition-all ${
+                                                    isActive
+                                                        ? "border-[#0f6896] ring-2 ring-[#8ce0ff]/50"
+                                                        : "border-[#dce6ee] hover:border-[#8eb0c7]"
+                                                }`}
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setPreviewSlide(idx)}
+                                                    className="w-full h-full block focus:outline-none"
+                                                    aria-label={`Preview image ${idx + 1}`}
+                                                >
+                                                    <img
+                                                        src={src}
+                                                        alt={`Attachment ${idx + 1}`}
+                                                        className="w-full h-full object-cover"
+                                                    />
+                                                </button>
+                                                <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-[#162633]/80 text-white text-[10px] font-semibold tabular-nums">
+                                                    {idx + 1}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => removeMedia(idx)}
+                                                    aria-label={`Remove image ${idx + 1}`}
+                                                    className="absolute top-1.5 right-1.5 size-5 rounded-full bg-[#162633]/80 hover:bg-rose-600 text-white flex items-center justify-center transition-colors"
+                                                >
+                                                    <XIcon className="size-3" />
+                                                </button>
+                                                {mediaUrls.length > 1 && (
+                                                    <div className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-between opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                                        <button
+                                                            type="button"
+                                                            disabled={idx === 0}
+                                                            onClick={() => moveMedia(idx, -1)}
+                                                            aria-label={`Move image ${idx + 1} left`}
+                                                            className="size-5 rounded-full bg-[#162633]/80 text-white flex items-center justify-center disabled:opacity-30 hover:bg-[#0f6896]"
+                                                        >
+                                                            <ChevronLeftIcon className="size-3" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={idx === mediaUrls.length - 1}
+                                                            onClick={() => moveMedia(idx, 1)}
+                                                            aria-label={`Move image ${idx + 1} right`}
+                                                            className="size-5 rounded-full bg-[#162633]/80 text-white flex items-center justify-center disabled:opacity-30 hover:bg-[#0f6896]"
+                                                        >
+                                                            <ChevronRightIcon className="size-3" />
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                    {mediaUrls.length < MAX_IMAGES && (
+                                        <label
+                                            className="aspect-square rounded-xl border border-dashed border-[#cbd8e2] bg-[#f6f9fb] hover:border-[#0f6896] hover:bg-[#edf6fb]/60 flex flex-col items-center justify-center gap-1 text-[#5e7180] hover:text-[#0f6896] cursor-pointer transition-colors"
+                                            title="Add more images"
+                                        >
+                                            <PlusIcon className="size-4" />
+                                            <span className="text-[11px] font-medium">Add</span>
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                multiple
+                                                className="hidden"
+                                                onChange={(e) => void handleFileUpload(e)}
+                                                disabled={uploading}
+                                            />
+                                        </label>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
 
@@ -833,9 +1001,63 @@ export default function CreatePost() {
                                 "Your post preview will appear here as you write or generate with AI..."}
                         </p>
 
-                        {mediaUrl && (
-                            <div className="rounded-xl overflow-hidden border border-[#d9e4ec] bg-white">
-                                <img src={mediaUrl} alt="Post preview" className="w-full max-h-64 object-cover" />
+                        {mediaUrls.length > 0 && (
+                            <div className="space-y-2">
+                                <div className="relative rounded-xl overflow-hidden border border-[#d9e4ec] bg-white">
+                                    <img
+                                        src={mediaUrls[activeSlide]}
+                                        alt={`Post preview slide ${activeSlide + 1}`}
+                                        className="w-full max-h-72 object-cover"
+                                    />
+                                    {mediaUrls.length > 1 && (
+                                        <>
+                                            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-[#162633]/80 text-white text-[11px] font-semibold tabular-nums backdrop-blur-xs">
+                                                {activeSlide + 1} / {mediaUrls.length}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setPreviewSlide((prev) =>
+                                                        prev <= 0 ? mediaUrls.length - 1 : prev - 1
+                                                    )
+                                                }
+                                                aria-label="Previous image"
+                                                className="absolute left-2.5 top-1/2 -translate-y-1/2 size-7 rounded-full bg-[#162633]/75 hover:bg-[#162633] text-white flex items-center justify-center transition-colors"
+                                            >
+                                                <ChevronLeftIcon className="size-4" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setPreviewSlide((prev) =>
+                                                        prev >= mediaUrls.length - 1 ? 0 : prev + 1
+                                                    )
+                                                }
+                                                aria-label="Next image"
+                                                className="absolute right-2.5 top-1/2 -translate-y-1/2 size-7 rounded-full bg-[#162633]/75 hover:bg-[#162633] text-white flex items-center justify-center transition-colors"
+                                            >
+                                                <ChevronRightIcon className="size-4" />
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                                {mediaUrls.length > 1 && (
+                                    <div className="flex items-center justify-center gap-1.5">
+                                        {mediaUrls.map((_, idx) => (
+                                            <button
+                                                key={idx}
+                                                type="button"
+                                                onClick={() => setPreviewSlide(idx)}
+                                                aria-label={`Go to slide ${idx + 1}`}
+                                                className={`h-1.5 rounded-full transition-all ${
+                                                    idx === activeSlide
+                                                        ? "w-4 bg-[#0f6896]"
+                                                        : "w-1.5 bg-[#cbd8e2] hover:bg-[#8eb0c7]"
+                                                }`}
+                                            />
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         )}
 

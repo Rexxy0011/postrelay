@@ -6,6 +6,7 @@ export interface PublishablePost {
     id: string;
     content: string;
     mediaUrl?: string | null;
+    mediaUrls?: string[];
     mediaType?: string | null;
 }
 
@@ -83,13 +84,18 @@ export class ZernioPublisherAdapter implements PublisherAdapter {
             publishNow: true,
         };
 
-        if (post.mediaUrl && /^https?:\/\//i.test(post.mediaUrl)) {
-            payload.mediaItems = [
-                {
-                    type: post.mediaType === "video" ? "video" : "image",
-                    url: post.mediaUrl,
-                },
-            ];
+        const rawMedia =
+            post.mediaUrls && post.mediaUrls.length > 0
+                ? post.mediaUrls
+                : post.mediaUrl
+                  ? [post.mediaUrl]
+                  : [];
+        const publicMedia = rawMedia.filter((u) => /^https?:\/\//i.test(u));
+        if (publicMedia.length > 0) {
+            payload.mediaItems = publicMedia.map((url) => ({
+                type: post.mediaType === "video" ? "video" : "image",
+                url,
+            }));
         }
 
         const response = await fetch(`${ZERNIO_BASE}/posts`, {

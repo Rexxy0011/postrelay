@@ -13,6 +13,7 @@ interface PostRow {
     content: string;
     platforms_json: string;
     media_url: string | null;
+    media_urls_json?: string | null;
     media_type: string | null;
     scheduled_for: string | null;
     status: string;
@@ -93,12 +94,28 @@ export async function publishPostById(
             errors.push(`No active ${platform} account connected`);
             continue;
         }
+        let parsedMediaUrls: string[] = [];
+        if (post.media_urls_json) {
+            try {
+                const arr = JSON.parse(post.media_urls_json);
+                if (Array.isArray(arr)) {
+                    parsedMediaUrls = arr.filter((u): u is string => typeof u === "string" && u.trim().length > 0);
+                }
+            } catch {
+                // fallback
+            }
+        }
+        if (parsedMediaUrls.length === 0 && post.media_url) {
+            parsedMediaUrls = [post.media_url];
+        }
+
         try {
             const res = await adapter.publish(
                 {
                     id: post.id,
                     content: post.content,
-                    mediaUrl: post.media_url,
+                    mediaUrl: parsedMediaUrls[0] ?? post.media_url,
+                    mediaUrls: parsedMediaUrls,
                     mediaType: post.media_type,
                 },
                 account
@@ -156,14 +173,15 @@ export async function publishPostById(
                     nextRun.setMinutes(0, 0, 0);
                     const sequelId = newId();
                     db.prepare(`
-                        INSERT INTO posts (id, user_id, content, platforms_json, media_url, media_type, scheduled_for, status, is_evergreen, recycle_interval_days, recycled_from_id, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', 1, ?, ?, ?, ?)
+                        INSERT INTO posts (id, user_id, content, platforms_json, media_url, media_urls_json, media_type, scheduled_for, status, is_evergreen, recycle_interval_days, recycled_from_id, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', 1, ?, ?, ?, ?)
                     `).run(
                         sequelId,
                         post.user_id,
                         refreshed.content,
                         post.platforms_json,
                         post.media_url,
+                        post.media_urls_json,
                         post.media_type,
                         nextRun.toISOString(),
                         days,

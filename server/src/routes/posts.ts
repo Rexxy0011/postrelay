@@ -16,6 +16,7 @@ const createPostSchema = z.object({
     content: z.string().trim().min(1, "Post content cannot be empty").max(5000),
     platforms: z.array(platformEnum).min(1, "Select at least one platform"),
     mediaUrl: z.string().trim().nullable().optional(),
+    mediaUrls: z.array(z.string().trim().min(1)).max(10).optional(),
     mediaType: z.enum(["image", "video"]).nullable().optional(),
     mode: z.enum(["draft", "schedule", "publish_now"]).default("draft"),
     scheduledFor: z.string().datetime({ offset: true }).nullable().optional(),
@@ -27,6 +28,7 @@ const updatePostSchema = z.object({
     content: z.string().trim().min(1).max(5000).optional(),
     platforms: z.array(platformEnum).min(1).optional(),
     mediaUrl: z.string().trim().nullable().optional(),
+    mediaUrls: z.array(z.string().trim().min(1)).max(10).optional(),
     mediaType: z.enum(["image", "video"]).nullable().optional(),
     status: z.enum(["draft", "scheduled"]).optional(),
     scheduledFor: z.string().datetime({ offset: true }).nullable().optional(),
@@ -40,6 +42,7 @@ interface RawPost {
     content: string;
     platforms_json: string;
     media_url: string | null;
+    media_urls_json?: string | null;
     media_type: string | null;
     scheduled_for: string | null;
     published_at: string | null;
@@ -55,12 +58,29 @@ interface RawPost {
     updated_at: string;
 }
 
+function parseMediaUrls(row: Pick<RawPost, "media_url" | "media_urls_json">): string[] {
+    if (row.media_urls_json) {
+        try {
+            const parsed = JSON.parse(row.media_urls_json);
+            if (Array.isArray(parsed)) {
+                const cleaned = parsed.filter((u): u is string => typeof u === "string" && u.trim().length > 0);
+                if (cleaned.length > 0) return cleaned;
+            }
+        } catch {
+            // fallback to media_url
+        }
+    }
+    return row.media_url ? [row.media_url] : [];
+}
+
 function serializePost(row: RawPost) {
+    const mediaUrls = parseMediaUrls(row);
     return {
         id: row.id,
         content: row.content,
         platforms: JSON.parse(row.platforms_json) as string[],
-        mediaUrl: row.media_url,
+        mediaUrl: mediaUrls[0] ?? row.media_url,
+        mediaUrls,
         mediaType: row.media_type,
         scheduledFor: row.scheduled_for,
         publishedAt: row.published_at,
@@ -163,8 +183,25 @@ router.post("/", async (req: AuthedRequest, res) => {
         return;
     }
 
-    const { content, platforms, mediaUrl, mediaType, mode, scheduledFor, isEvergreen, recycleIntervalDays } =
-        parsed.data;
+    const {
+        content,
+        platforms,
+        mediaUrl,
+        mediaUrls: incomingMediaUrls,
+        mediaType,
+        mode,
+        scheduledFor,
+        isEvergreen,
+        recycleIntervalDays,
+    } = parsed.data;
+    const normalizedMediaUrls =
+        incomingMediaUrls && incomingMediaUrls.length > 0
+            ? incomingMediaUrls.slice(0, 10)
+            : mediaUrl
+              ? [mediaUrl]
+              : [];
+    const primaryMediaUrl = normalizedMediaUrls[0] ?? null;
+    const mediaUrlsJson = normalizedMediaUrls.length > 0 ? JSON.stringify(normalizedMediaUrls) : null;
     const userId = req.user!.id;
     const limits = getPlanLimits(req.user!.plan);
 
@@ -202,15 +239,16 @@ router.post("/", async (req: AuthedRequest, res) => {
     const initialStatus = mode === "schedule" ? "scheduled" : "draft";
 
     db.prepare(`
-        INSERT INTO posts (id, user_id, content, platforms_json, media_url, media_type, scheduled_for, status, is_evergreen, recycle_interval_days, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO posts (id, user_id, content, platforms_json, media_url, media_urls_json, media_type, scheduled_for, status, is_evergreen, recycle_interval_days, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
         id,
         userId,
         content,
         JSON.stringify(platforms),
-        mediaUrl ?? null,
-        mediaUrl ? mediaType ?? "image" : null,
+        primaryMediaUrl,
+        mediaUrlsJson,
+        primaryMediaUrl ? mediaType ?? "image" : null,
         mode === "schedule" ? scheduledFor ?? null : mode === "publish_now" ? now : null,
         initialStatus,
         isEvergreen ? 1 : 0,
@@ -262,7 +300,17 @@ router.patch("/:id", (req: AuthedRequest, res) => {
 
     const nextContent = parsed.data.content ?? existing.content;
     const nextPlatforms = parsed.data.platforms ? JSON.stringify(parsed.data.platforms) : existing.platforms_json;
-    const nextMediaUrl = parsed.data.mediaUrl !== undefined ? parsed.data.mediaUrl : existing.media_url;
+    const existingMediaUrls = parseMediaUrls(existing);
+    const nextMediaUrls =
+        parsed.data.mediaUrls !== undefined
+            ? parsed.data.mediaUrls.slice(0, 10)
+            : parsed.data.mediaUrl !== undefined
+              ? parsed.data.mediaUrl
+                  ? [parsed.data.mediaUrl]
+                  : []
+              : existingMediaUrls;
+    const nextMediaUrl = nextMediaUrls[0] ?? null;
+    const nextMediaUrlsJson = nextMediaUrls.length > 0 ? JSON.stringify(nextMediaUrls) : null;
     const nextMediaType = nextMediaUrl ? parsed.data.mediaType ?? existing.media_type ?? "image" : null;
     const nextStatus = parsed.data.status ?? existing.status;
     const nextScheduledFor =
@@ -277,12 +325,13 @@ router.patch("/:id", (req: AuthedRequest, res) => {
 
     db.prepare(`
         UPDATE posts
-        SET content = ?, platforms_json = ?, media_url = ?, media_type = ?, status = ?, scheduled_for = ?, is_evergreen = ?, recycle_interval_days = ?, error_message = NULL, updated_at = ?
+        SET content = ?, platforms_json = ?, media_url = ?, media_urls_json = ?, media_type = ?, status = ?, scheduled_for = ?, is_evergreen = ?, recycle_interval_days = ?, error_message = NULL, updated_at = ?
         WHERE id = ? AND user_id = ?
     `).run(
         nextContent,
         nextPlatforms,
         nextMediaUrl,
+        nextMediaUrlsJson,
         nextMediaType,
         nextStatus,
         nextScheduledFor,
@@ -329,14 +378,15 @@ router.post("/:id/recycle", async (req: AuthedRequest, res) => {
     const newPostId = newId();
     const now = nowIso();
     db.prepare(`
-        INSERT INTO posts (id, user_id, content, platforms_json, media_url, media_type, scheduled_for, status, is_evergreen, recycle_interval_days, recycled_from_id, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?)
+        INSERT INTO posts (id, user_id, content, platforms_json, media_url, media_urls_json, media_type, scheduled_for, status, is_evergreen, recycle_interval_days, recycled_from_id, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?)
     `).run(
         newPostId,
         user.id,
         rewritten.content,
         existing.platforms_json,
         existing.media_url,
+        existing.media_urls_json,
         existing.media_type,
         nextDate.toISOString(),
         existing.is_evergreen ? 1 : 0,

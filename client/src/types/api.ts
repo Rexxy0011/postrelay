@@ -116,6 +116,7 @@ export interface PostItem {
     content: string;
     platforms: PlatformId[];
     mediaUrl: string | null;
+    mediaUrls?: string[];
     mediaType: "image" | "video" | null;
     scheduledFor: string | null;
     publishedAt: string | null;
@@ -213,6 +214,8 @@ export interface AiGeneration {
     mediaType: string | null;
     tone: string;
     providerMode: "gemini" | "fallback";
+    modelUsed?: string | null;
+    imageNotice?: string | null;
     createdAt: string;
 }
 
@@ -259,6 +262,7 @@ export interface DashboardStatsResponse {
         content: string;
         platforms: PlatformId[];
         mediaUrl: string | null;
+        mediaUrls?: string[];
         scheduledFor: string;
         status: string;
     }>;

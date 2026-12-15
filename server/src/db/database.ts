@@ -194,6 +194,7 @@ export function initDatabase() {
     ensureColumn("users", "firebase_uid", "TEXT");
     ensureColumn("users", "photo_url", "TEXT");
     ensureColumn("users", "weekly_goal", "INTEGER NOT NULL DEFAULT 5");
+    ensureColumn("posts", "media_urls_json", "TEXT");
     ensureColumn("posts", "is_evergreen", "INTEGER NOT NULL DEFAULT 0");
     ensureColumn("posts", "recycle_interval_days", "INTEGER NOT NULL DEFAULT 14");
     ensureColumn("posts", "recycled_from_id", "TEXT");

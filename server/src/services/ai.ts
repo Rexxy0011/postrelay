@@ -7,9 +7,10 @@ export type AiMode = "gemini" | "fallback";
 export const PRIMARY_TEXT_MODEL = (process.env.GEMINI_MODEL || "gemini-4-neon").trim();
 export const FREE_TIER_FALLBACK_MODEL = "gemini-4-hydrogen";
 export const FAST_BACKUP_MODEL = "gemini-3.5-flash-lite";
-export const PRIMARY_IMAGE_MODEL = (process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-lite-image").trim();
+export const PRIMARY_IMAGE_MODEL = (process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1").trim();
+export const BACKUP_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 
-// Remember Free-Tier 0-quota models for 30 minutes so subsequent calls skip them in 0ms
+// Remember Free-Tier 0-quota or overloaded models temporarily so subsequent calls respond fast
 const skippedModelsUntil = new Map<string, number>();
 
 export function getApiKey(): string | undefined {
@@ -53,6 +54,7 @@ async function runGeminiText(
 
     for (let i = 0; i < candidates.length; i++) {
         const model = candidates[i];
+        const timeoutMs = model === FAST_BACKUP_MODEL ? 18_000 : 10_000;
         try {
             const interaction = await client.interactions.create(
                 {
@@ -61,7 +63,7 @@ async function runGeminiText(
                     input: params.input,
                     store: false,
                 },
-                { retries: { strategy: "none" }, timeout_ms: 18_000 }
+                { retries: { strategy: "none" }, timeout_ms: timeoutMs }
             );
             const rawText = interaction.output_text?.trim();
             if (rawText) {
@@ -73,6 +75,8 @@ async function runGeminiText(
                 skippedModelsUntil.set(model, Date.now() + 30 * 60 * 1000);
             } else if (/429|rate limit/i.test(msg)) {
                 skippedModelsUntil.set(model, Date.now() + 5 * 60 * 1000);
+            } else if (/503|high demand|timeout|aborted/i.test(msg)) {
+                skippedModelsUntil.set(model, Date.now() + 2 * 60 * 1000);
             }
             console.warn(
                 `[AI] Model ${model} failed (${msg})${i < candidates.length - 1 ? "; trying next Gemini model..." : ""}`
@@ -87,6 +91,7 @@ export interface GeneratePostInput {
     tone: string;
     platforms: string[];
     includeImage?: boolean;
+    brandVoice?: string;
 }
 
 export interface GeneratePostOutput {
@@ -95,6 +100,8 @@ export interface GeneratePostOutput {
     mediaUrl: string | null;
     mediaType: "image" | null;
     providerMode: AiMode;
+    modelUsed?: string;
+    imageNotice?: string | null;
 }
 
 function extractHashtags(text: string): string[] {
@@ -141,17 +148,99 @@ function buildFallbackCaption(input: GeneratePostInput): GeneratePostOutput {
         body = `Sharing our latest update: ${cleanPrompt}.\n\nHere is what we focused on while putting this together:\n• Keeping the workflow straightforward and dependable\n• Cutting out repetitive manual steps each week\n• Building directly around feedback from active teams\n\nWe would love to hear how your team handles this today.`;
     }
 
-    const sampleImages = ["/samples/img-1.jpg", "/samples/img-2.jpg", "/samples/img-3.jpg", "/samples/img-4.jpg"];
-    const pickedImage = input.includeImage
-        ? sampleImages[Math.abs(cleanPrompt.length) % sampleImages.length]
-        : null;
-
     return {
         content: `${body}\n\n${hashtags.join(" ")}`,
         hashtags,
-        mediaUrl: pickedImage,
-        mediaType: pickedImage ? "image" : null,
+        mediaUrl: null,
+        mediaType: null,
         providerMode: "fallback",
+        imageNotice: input.includeImage
+            ? "AI image generation is unavailable in offline mode. Upload your own images below."
+            : null,
+    };
+}
+
+function buildPlatformGuidance(platforms: string[]): string {
+    if (platforms.length === 1) {
+        const p = platforms[0];
+        if (p === "instagram") {
+            return [
+                "Format for Instagram: lead with a punchy, scroll-stopping opening line under 110 characters (before the 'more' fold).",
+                "Follow with short, airy 1-2 sentence paragraphs and concrete, relatable moments instead of abstract advice.",
+                "Close with one genuine, low-friction question that earns real comments.",
+                "Add 3-4 focused niche hashtags on a separate final line (never spammy generic tags like #success or #motivation).",
+            ].join(" ");
+        }
+        if (p === "twitter") {
+            return "Format for X/Twitter: ultra-sharp, opinionated, under 260 characters total. Cut all filler. Use at most 1-2 hashtags or zero.";
+        }
+        if (p === "linkedin") {
+            return "Format for LinkedIn: open with a sharp observation or hard-won lesson, use clean line breaks with concrete details, avoid broetry clichés, and end with 2-3 specific hashtags.";
+        }
+        if (p === "facebook") {
+            return "Format for Facebook: warm, story-first conversational post with a clear takeaway and a friendly closing prompt. 1-3 hashtags max.";
+        }
+    }
+    return `Tailor cleanly for ${platforms.join(", ")}: punchy first line, scannable short paragraphs, concrete specifics, and 3-4 focused hashtags at the end.`;
+}
+
+async function generateAiImageBuffer(
+    client: GoogleGenAI,
+    prompt: string,
+    aspectRatio: "1:1" | "4:5"
+): Promise<{ mediaUrl: string; mediaType: "image" } | { notice: string }> {
+    const now = Date.now();
+    const candidates = Array.from(new Set([PRIMARY_IMAGE_MODEL, BACKUP_IMAGE_MODEL])).filter(
+        (m) => (skippedModelsUntil.get(m) ?? 0) <= now
+    );
+
+    if (candidates.length === 0) {
+        return {
+            notice: "AI image generation requires a paid Gemini API key (Free Tier image quota is 0). Upload your own images below.",
+        };
+    }
+
+    let sawFreeTierZero = false;
+    for (const model of candidates) {
+        try {
+            const imgInteraction = await client.interactions.create(
+                {
+                    model,
+                    input: `Create a clean, editorial, high-craft visual for a social media post about: ${prompt}. Modern photography or crisp minimalist design, warm lighting, zero garbled text or watermarks.`,
+                    response_format: {
+                        type: "image",
+                        aspect_ratio: aspectRatio,
+                    },
+                    store: false,
+                },
+                { retries: { strategy: "none" }, timeout_ms: 35_000 }
+            );
+
+            const imgData = imgInteraction.output_image?.data;
+            const mimeType = imgInteraction.output_image?.mime_type || "image/png";
+            if (imgData) {
+                const ext = mimeType.includes("jpeg") || mimeType.includes("jpg") ? "jpg" : "png";
+                const stored = await storeMediaBuffer({
+                    buffer: Buffer.from(imgData, "base64"),
+                    originalName: `ai-${crypto.randomBytes(6).toString("hex")}.${ext}`,
+                    mimeType,
+                });
+                return { mediaUrl: stored.mediaUrl, mediaType: "image" };
+            }
+        } catch (imgErr) {
+            const msg = imgErr instanceof Error ? imgErr.message : String(imgErr);
+            if (/limit:\s*0\b/i.test(msg)) {
+                sawFreeTierZero = true;
+                skippedModelsUntil.set(model, Date.now() + 30 * 60 * 1000);
+            }
+            console.warn(`[AI] Image model ${model} failed (${msg})`);
+        }
+    }
+
+    return {
+        notice: sawFreeTierZero
+            ? "AI image generation requires billing enabled on your Gemini API key (Free Tier quota is 0). Upload your own images below."
+            : "Could not generate an AI image right now. You can upload images below.",
     };
 }
 
@@ -162,18 +251,25 @@ export async function generatePostContent(input: GeneratePostInput): Promise<Gen
     }
 
     try {
-        const platformLabel = input.platforms.length > 0 ? input.platforms.join(", ") : "Twitter/X, LinkedIn, Instagram";
+        const platforms = input.platforms.length > 0 ? input.platforms : ["instagram", "linkedin"];
+        const brandVoice = input.brandVoice?.trim() || "Clear, warm, and direct. Practical insights without hype.";
         const systemPrompt = [
-            `You are an experienced social media copywriter writing for PostRelay.`,
-            `Write one natural, human, ready-to-publish post tailored for: ${platformLabel}.`,
-            `Tone: ${input.tone}.`,
-            `Never use em-dashes, en-dashes, or AI cliches like "excited to share", "game-changer", "elevate", or "unlock".`,
-            `Include 3-5 relevant hashtags at the end. Return ONLY the post text with no preamble or markdown fences.`,
-        ].join(" ");
+            "You are a senior creative copywriter ghostwriting for a sharp founder/creator.",
+            `Brand Voice DNA: ${brandVoice}`,
+            `Requested tone: ${input.tone}.`,
+            buildPlatformGuidance(platforms),
+            "STRICT CRAFT RULES:",
+            "- Write like a real human speaking from direct lived experience, never like a blog summary or generic AI template.",
+            "- NEVER open with cliché lead-ins like 'Running a...', 'Here are 3 lessons...', 'Most founders...', 'In today's fast-paced...', 'Excited to share...', or 'Ever wondered...'.",
+            "- Start straight inside a sharp observation, honest admission, or concrete contrast.",
+            "- Never use filler buzzwords: game-changer, elevate, unlock, supercharge, streamline, delve, dive in, tapestry, landscape, synergy, hustle.",
+            "- Keep sentences crisp and varied in length. Show concrete moments instead of vague platitudes.",
+            "- Never use em-dashes or en-dashes. Return ONLY the ready-to-publish post text with no preamble, labels, or markdown fences.",
+        ].join("\n");
 
         const result = await runGeminiText(client, {
             systemInstruction: systemPrompt,
-            input: input.prompt,
+            input: `Topic brief:\n${input.prompt}\n\nWrite one genuinely original, high-craft post based on this brief.`,
         });
 
         const text = result?.text;
@@ -183,32 +279,16 @@ export async function generatePostContent(input: GeneratePostInput): Promise<Gen
 
         let mediaUrl: string | null = null;
         let mediaType: "image" | null = null;
+        let imageNotice: string | null = null;
 
         if (input.includeImage) {
-            try {
-                const imgInteraction = await client.interactions.create({
-                    model: PRIMARY_IMAGE_MODEL,
-                    input: `Create a clean, modern, high-craft social media graphic illustrating: ${input.prompt}. No tiny unreadable text.`,
-                    response_modalities: ["image"],
-                    store: false,
-                });
-
-                const imgData = imgInteraction.output_image?.data;
-                const mimeType = imgInteraction.output_image?.mime_type || "image/png";
-                if (imgData) {
-                    const ext = mimeType.includes("jpeg") || mimeType.includes("jpg") ? "jpg" : "png";
-                    const stored = await storeMediaBuffer({
-                        buffer: Buffer.from(imgData, "base64"),
-                        originalName: `ai-${crypto.randomBytes(6).toString("hex")}.${ext}`,
-                        mimeType,
-                    });
-                    mediaUrl = stored.mediaUrl;
-                    mediaType = "image";
-                }
-            } catch (imgErr) {
-                console.warn("[AI] Image generation fell back to sample asset:", imgErr instanceof Error ? imgErr.message : imgErr);
-                mediaUrl = "/samples/img-1.jpg";
-                mediaType = "image";
+            const aspectRatio = platforms.includes("instagram") ? "4:5" : "1:1";
+            const imgResult = await generateAiImageBuffer(client, input.prompt, aspectRatio);
+            if ("mediaUrl" in imgResult) {
+                mediaUrl = imgResult.mediaUrl;
+                mediaType = imgResult.mediaType;
+            } else {
+                imageNotice = imgResult.notice;
             }
         }
 
@@ -219,6 +299,8 @@ export async function generatePostContent(input: GeneratePostInput): Promise<Gen
             mediaUrl,
             mediaType,
             providerMode: "gemini",
+            modelUsed: result.modelUsed,
+            imageNotice,
         };
     } catch (err) {
         console.warn("[AI] Gemini generation error, using fallback:", err instanceof Error ? err.message : err);
@@ -352,13 +434,14 @@ export async function remixPostAcrossPlatforms(input: {
     if (client) {
         try {
             const systemPrompt = [
-                "You are PostRelay's 1-to-Many Platform Remix engine.",
-                `Adapt one rough idea into distinct, platform-native posts for: ${platforms.join(", ")}.`,
+                "You are a senior creative copywriter adapting one topic into genuinely original, platform-native drafts for: " +
+                    platforms.join(", ") +
+                    ".",
                 `Tone: ${input.tone}.`,
                 input.brandVoice ? `Brand Voice DNA: ${input.brandVoice}.` : "",
-                "Write in a natural human voice. Never use em-dashes, en-dashes, or AI cliches.",
-                "Rules: Twitter/X must be under 260 characters and punchy; LinkedIn should be structured and editorial; Instagram should be warm and visual with 4-5 hashtags; Facebook should be conversational.",
-                `Return ONLY a valid JSON object where each key is one of [${platforms.join(", ")}] and each value is the finished post string (with hashtags). No markdown fences.`,
+                "Write like a real human speaking from lived experience. NEVER open with cliché lead-ins ('Running a...', 'Most founders...', 'Here are 3 lessons...', 'Excited to share...', 'In today's fast-paced...'). Avoid buzzwords (game-changer, elevate, unlock, supercharge, streamline, delve, landscape, hustle). Never use em-dashes or en-dashes.",
+                "Rules: twitter must be under 260 characters, sharp and opinionated (0-2 hashtags); linkedin should open with a concrete observation and clean line breaks (2-3 specific hashtags); instagram should lead with a scroll-stopping hook under 110 characters, airy short paragraphs, a real closing question, and 3-4 focused hashtags; facebook should be warm and story-first (1-3 hashtags).",
+                `Return ONLY a valid JSON object where each key is one of [${platforms.join(", ")}] and each value is the finished post string. No markdown fences.`,
             ]
                 .filter(Boolean)
                 .join(" ");

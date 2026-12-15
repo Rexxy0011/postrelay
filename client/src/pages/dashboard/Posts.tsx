@@ -437,11 +437,18 @@ export default function Posts() {
                                         className="bg-[#fbfdfe] rounded-2xl border border-[#dce6ee] p-5 flex flex-col sm:flex-row gap-4 items-start hover:border-[#8ce0ff] transition-colors"
                                     >
                                         {post.mediaUrl && (
-                                            <img
-                                                src={post.mediaUrl}
-                                                alt=""
-                                                className="w-full sm:w-28 h-40 sm:h-24 rounded-xl object-cover border border-[#d9e4ec] shrink-0"
-                                            />
+                                            <div className="relative w-full sm:w-28 h-40 sm:h-24 rounded-xl overflow-hidden border border-[#d9e4ec] shrink-0">
+                                                <img
+                                                    src={post.mediaUrl}
+                                                    alt=""
+                                                    className="w-full h-full object-cover"
+                                                />
+                                                {(post.mediaUrls?.length ?? 0) > 1 && (
+                                                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-[#162633]/85 text-white text-[10px] font-semibold tabular-nums">
+                                                        1 / {post.mediaUrls!.length}
+                                                    </span>
+                                                )}
+                                            </div>
                                         )}
                                         <div className="min-w-0 flex-1 space-y-2.5">
                                             <div className="flex flex-wrap items-center gap-2">

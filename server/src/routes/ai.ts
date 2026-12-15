@@ -81,7 +81,11 @@ router.post("/generate", async (req: AuthedRequest, res) => {
         return;
     }
 
-    const generated = await generatePostContent(parsed.data);
+    const generated = await generatePostContent({
+        ...parsed.data,
+        brandVoice: user.brand_voice,
+    });
+    const actualCreditCost = parsed.data.includeImage && generated.mediaUrl ? 2 : 1;
     const id = newId();
     const createdAt = nowIso();
 
@@ -101,13 +105,13 @@ router.post("/generate", async (req: AuthedRequest, res) => {
         createdAt
     );
 
-    db.prepare("UPDATE users SET ai_credits_used = ai_credits_used + ? WHERE id = ?").run(creditCost, user.id);
+    db.prepare("UPDATE users SET ai_credits_used = ai_credits_used + ? WHERE id = ?").run(actualCreditCost, user.id);
 
     logActivity({
         userId: user.id,
         actionType: "AI_GENERATED",
-        description: `Generated AI post (${parsed.data.tone} tone${parsed.data.includeImage ? " + image" : ""})`,
-        metadata: { providerMode: generated.providerMode },
+        description: `Generated AI post (${parsed.data.tone} tone${generated.mediaUrl ? " + image" : ""})`,
+        metadata: { providerMode: generated.providerMode, modelUsed: generated.modelUsed },
     });
 
     const updatedUser = getUserById(user.id);
@@ -121,6 +125,8 @@ router.post("/generate", async (req: AuthedRequest, res) => {
             mediaType: generated.mediaType,
             tone: parsed.data.tone,
             providerMode: generated.providerMode,
+            modelUsed: generated.modelUsed ?? null,
+            imageNotice: generated.imageNotice ?? null,
             createdAt,
         },
         user: updatedUser,

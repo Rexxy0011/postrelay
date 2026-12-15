@@ -72,7 +72,7 @@ router.get("/dashboard/stats", (req: AuthedRequest, res) => {
 
     const upcomingRows = db
         .prepare(`
-            SELECT id, content, platforms_json, media_url, scheduled_for, status
+            SELECT id, content, platforms_json, media_url, media_urls_json, scheduled_for, status
             FROM posts
             WHERE user_id = ? AND status = 'scheduled'
             ORDER BY scheduled_for ASC
@@ -83,6 +83,7 @@ router.get("/dashboard/stats", (req: AuthedRequest, res) => {
         content: string;
         platforms_json: string;
         media_url: string | null;
+        media_urls_json: string | null;
         scheduled_for: string;
         status: string;
     }>;
@@ -180,14 +181,31 @@ router.get("/dashboard/stats", (req: AuthedRequest, res) => {
             days: weekDays,
         },
         channelCounts,
-        upcomingPosts: upcomingRows.map((p) => ({
-            id: p.id,
-            content: p.content,
-            platforms: JSON.parse(p.platforms_json) as string[],
-            mediaUrl: p.media_url,
-            scheduledFor: p.scheduled_for,
-            status: p.status,
-        })),
+        upcomingPosts: upcomingRows.map((p) => {
+            let mediaUrls: string[] = [];
+            if (p.media_urls_json) {
+                try {
+                    const parsed = JSON.parse(p.media_urls_json) as unknown;
+                    if (Array.isArray(parsed)) {
+                        mediaUrls = parsed.filter((u): u is string => typeof u === "string" && u.length > 0);
+                    }
+                } catch {
+                    mediaUrls = [];
+                }
+            }
+            if (mediaUrls.length === 0 && p.media_url) {
+                mediaUrls = [p.media_url];
+            }
+            return {
+                id: p.id,
+                content: p.content,
+                platforms: JSON.parse(p.platforms_json) as string[],
+                mediaUrl: mediaUrls[0] ?? p.media_url,
+                mediaUrls,
+                scheduledFor: p.scheduled_for,
+                status: p.status,
+            };
+        }),
         system: {
             aiMode: getAiMode(),
             publisherMode: getPublisherAdapter().name,
