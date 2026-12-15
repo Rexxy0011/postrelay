@@ -64,7 +64,7 @@ function seedDefaultIdeasIfDemo(userId: string, email: string) {
         "Walk through our Monday morning batching ritual: capture raw ideas all week, run 1-to-Many Platform Remix, and let Calendar Gap Autopilot catch quiet days.",
         "Tips",
         "ready",
-        "/samples/img-1.jpg",
+        null,
         now,
         now
     );
@@ -75,7 +75,7 @@ function seedDefaultIdeasIfDemo(userId: string, email: string) {
         "Quick transparent breakdown showing why charging per social profile punishes creators who grow onto LinkedIn, Instagram, and X.",
         "Launch",
         "todo",
-        "/samples/img-4.jpg",
+        null,
         now,
         now
     );
