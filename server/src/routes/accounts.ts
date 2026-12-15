@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { db, logActivity, newId, nowIso } from "../db/database.js";
+import { getPlanLimits } from "../config/plans.js";
 import { requireAuth, type AuthedRequest } from "../middleware/auth.js";
 import {
     getPublisherCapabilities,
@@ -156,6 +157,19 @@ router.post("/", (req: AuthedRequest, res) => {
 
     const { platform, handle, displayName, externalAccountId, accessToken } = parsed.data;
     const userId = req.user!.id;
+    const limits = getPlanLimits(req.user!.plan);
+
+    if (limits.maxChannels !== null) {
+        const countRow = db
+            .prepare("SELECT COUNT(*) as total FROM social_accounts WHERE user_id = ?")
+            .get(userId) as { total: number };
+        if (countRow.total >= limits.maxChannels) {
+            res.status(403).json({
+                error: `Starter (Free) includes up to ${limits.maxChannels} connected channels. Upgrade to Pro in Settings for unlimited channels.`,
+            });
+            return;
+        }
+    }
 
     const existing = db
         .prepare("SELECT id FROM social_accounts WHERE user_id = ? AND platform = ? AND lower(handle) = lower(?)")

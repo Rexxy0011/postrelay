@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { db, logActivity, newId, nowIso } from "../db/database.js";
+import { isPaidPlan } from "../config/plans.js";
 import { getUserById, requireAuth, type AuthedRequest } from "../middleware/auth.js";
 import {
     draftGapFillPost,
@@ -191,6 +192,12 @@ router.post("/remix", async (req: AuthedRequest, res) => {
     }
 
     const user = req.user!;
+    if (!isPaidPlan(user.plan)) {
+        res.status(403).json({
+            error: "1-to-Many Platform Remix requires PostRelay Pro or Studio. Upgrade in Settings to unlock.",
+        });
+        return;
+    }
     if (user.ai_credits_used + 1 > user.ai_credits_limit) {
         res.status(403).json({
             error: "AI credit limit reached for your current plan. Upgrade in Settings to continue.",
@@ -236,6 +243,12 @@ router.post("/fill-gap", async (req: AuthedRequest, res) => {
     }
 
     const user = req.user!;
+    if (!isPaidPlan(user.plan)) {
+        res.status(403).json({
+            error: "Calendar Gap Autopilot requires PostRelay Pro or Studio. Upgrade in Settings to unlock.",
+        });
+        return;
+    }
     if (user.ai_credits_used + 1 > user.ai_credits_limit) {
         res.status(403).json({
             error: "AI credit limit reached for your current plan. Upgrade in Settings to continue.",
@@ -316,6 +329,12 @@ router.post("/preflight", async (req: AuthedRequest, res) => {
     }
 
     const user = req.user!;
+    if (!isPaidPlan(user.plan)) {
+        res.status(403).json({
+            error: "Audience Focus Group Pre-Flight requires PostRelay Pro or Studio. Upgrade in Settings to unlock.",
+        });
+        return;
+    }
     if (user.ai_credits_used + 1 > user.ai_credits_limit) {
         res.status(403).json({
             error: "AI credit limit reached for your current plan. Upgrade in Settings to continue.",

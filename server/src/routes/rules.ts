@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { db, logActivity, newId, nowIso } from "../db/database.js";
+import { getPlanLimits } from "../config/plans.js";
 import { requireAuth, type AuthedRequest } from "../middleware/auth.js";
 
 const router = Router();
@@ -63,6 +64,19 @@ router.post("/", (req: AuthedRequest, res) => {
     if (!parsed.success) {
         res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid rule" });
         return;
+    }
+
+    const limits = getPlanLimits(req.user!.plan);
+    if (limits.maxAutoEngageRules !== null) {
+        const countRow = db
+            .prepare("SELECT COUNT(*) as total FROM ai_rules WHERE user_id = ?")
+            .get(req.user!.id) as { total: number };
+        if (countRow.total >= limits.maxAutoEngageRules) {
+            res.status(403).json({
+                error: `Starter (Free) includes ${limits.maxAutoEngageRules} Auto-Engage rule. Upgrade to Pro in Settings for unlimited rules.`,
+            });
+            return;
+        }
     }
 
     const id = newId();

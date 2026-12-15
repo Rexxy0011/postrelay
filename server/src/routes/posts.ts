@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { db, logActivity, newId, nowIso } from "../db/database.js";
+import { getPlanLimits } from "../config/plans.js";
 import { requireAuth, type AuthedRequest } from "../middleware/auth.js";
 import { rewriteEvergreenPost } from "../services/ai.js";
 import { enqueueScheduledPost, getQueueHealth } from "../services/queue.js";
@@ -165,6 +166,31 @@ router.post("/", async (req: AuthedRequest, res) => {
     const { content, platforms, mediaUrl, mediaType, mode, scheduledFor, isEvergreen, recycleIntervalDays } =
         parsed.data;
     const userId = req.user!.id;
+    const limits = getPlanLimits(req.user!.plan);
+
+    if (isEvergreen && !limits.hasEvergreenRelay) {
+        res.status(403).json({
+            error: "Evergreen Relay requires PostRelay Pro or Studio. Upgrade in Settings to unlock.",
+        });
+        return;
+    }
+
+    if (mode === "schedule" && limits.maxScheduledPostsPerMonth !== null) {
+        const monthStart = new Date();
+        monthStart.setUTCDate(1);
+        monthStart.setUTCHours(0, 0, 0, 0);
+        const countRow = db
+            .prepare(
+                "SELECT COUNT(*) as total FROM posts WHERE user_id = ? AND status = 'scheduled' AND created_at >= ?"
+            )
+            .get(userId, monthStart.toISOString()) as { total: number };
+        if (countRow.total >= limits.maxScheduledPostsPerMonth) {
+            res.status(403).json({
+                error: `Starter (Free) includes up to ${limits.maxScheduledPostsPerMonth} scheduled posts per month. Upgrade in Settings for unlimited scheduling.`,
+            });
+            return;
+        }
+    }
 
     if (mode === "schedule" && !scheduledFor) {
         res.status(400).json({ error: "Please choose a date and time to schedule this post" });
@@ -273,6 +299,13 @@ router.patch("/:id", (req: AuthedRequest, res) => {
 
 router.post("/:id/recycle", async (req: AuthedRequest, res) => {
     const user = req.user!;
+    const limits = getPlanLimits(user.plan);
+    if (!limits.hasEvergreenRelay) {
+        res.status(403).json({
+            error: "Evergreen Relay requires PostRelay Pro or Studio. Upgrade in Settings to unlock.",
+        });
+        return;
+    }
     const existing = db
         .prepare("SELECT * FROM posts WHERE id = ? AND user_id = ?")
         .get(req.params.id, user.id) as RawPost | undefined;
