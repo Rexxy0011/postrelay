@@ -7,18 +7,31 @@ import Support from "@/components/home/Support";
 import Pricing from "@/components/home/Pricing";
 import CTA from "@/components/home/CTA";
 import Footer from "@/components/home/Footer";
+import { ScrollReveal } from "@/components/ui/ScrollReveal";
 
 export default function Landing() {
     return (
         <div className="min-h-screen bg-[#faf8f5] text-[#162633] font-sans overflow-x-clip">
             <Navbar />
             <Hero />
-            <Features />
-            <HowItWorks />
-            <Testimonials />
-            <Support />
-            <Pricing />
-            <CTA />
+            <ScrollReveal>
+                <Features />
+            </ScrollReveal>
+            <ScrollReveal>
+                <HowItWorks />
+            </ScrollReveal>
+            <ScrollReveal>
+                <Testimonials />
+            </ScrollReveal>
+            <ScrollReveal>
+                <Support />
+            </ScrollReveal>
+            <ScrollReveal>
+                <Pricing />
+            </ScrollReveal>
+            <ScrollReveal>
+                <CTA />
+            </ScrollReveal>
             <Footer />
         </div>
     );

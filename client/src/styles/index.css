@@ -41,6 +41,7 @@
 
 html {
     scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
 }
 
 body {
@@ -255,7 +256,40 @@ button {
     animation: stageCursorBlink 0.9s step-end infinite;
 }
 
+@keyframes pageEnter {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, 8px, 0);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+.page-enter {
+    animation: pageEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.scroll-reveal {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+    transition:
+        opacity 560ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scroll-reveal-visible {
+    opacity: 1;
+    transform: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    .page-enter,
     .animate-stage-float,
     .animate-stage-float-alt,
     .animate-stage-shimmer,
@@ -263,5 +297,11 @@ button {
     .animate-stage-ripple,
     .animate-stage-caret {
         animation: none !important;
+    }
+
+    .scroll-reveal {
+        opacity: 1 !important;
+        transform: none !important;
+        transition: none !important;
     }
 }
